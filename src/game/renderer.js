@@ -90,7 +90,7 @@ function renderGameFrame(dt) {
   // Позиция, поворот и процедурная анимация героя «Угленосец» (бег, прыжки, двойной прыжок, подкат)
   playerMesh.position.set(player.x, player.y, player.z);
   playerMesh.rotation.y = state.facingAngle;
-  playerMesh.scale.set(1, 1, 1);
+  playerMesh.scale.setScalar(typeof PLAYER_MODEL_SCALE === 'number' ? PLAYER_MODEL_SCALE : 0.91);
   const isPlayerInEmber = !!(
     state.playerEmber &&
     (state.playerEmber.active || state.playerEmber.lostInLava)
@@ -198,14 +198,15 @@ function renderGameFrame(dt) {
         const eliteScale = enemy.eliteScale || 1;
         const hasWings = bId === 'ice' || bId === 'void';
         const hoverBoost = hasWings ? 0.36 + Math.sin(time * 6.5 + enemy.x) * 0.14 : 0;
-        const sY = baseStats.scale * (enemy.scaleY || 1) * eliteScale;
-        const sXZ = baseStats.scale * (enemy.scaleXZ || 1) * eliteScale;
+        const baseScale = typeof getMobModelScale === 'function' ? getMobModelScale(bId, 's') : baseStats.scale;
+        const sY = baseScale * (enemy.scaleY || 1) * eliteScale;
+        const sXZ = baseScale * (enemy.scaleXZ || 1) * eliteScale;
 
         _projectileDummyObj.position.set(
           enemy.x,
           enemy.y + (bId === 'ash'
-            ? (enemy.radius ?? baseStats.radius) * (enemy.scaleY || 1)
-            : enemy.mobProfile ? 0 : baseStats.radius + hoverBoost + (eliteScale - 1) * baseStats.scale),
+            ? baseScale * 1.02 * (enemy.scaleY || 1) * eliteScale
+            : enemy.mobProfile ? 0 : baseStats.radius + hoverBoost + (eliteScale - 1) * baseScale),
           enemy.z
         );
         const toward = Math.atan2(faceTarget.x - enemy.x, faceTarget.z - enemy.z);
@@ -244,7 +245,7 @@ function renderGameFrame(dt) {
         marker.material = ELITE_MARKER_MATERIALS[enemy.eliteType];
         marker.position.set(
           enemy.x,
-          enemy.y + baseStats.radius * 2 * eliteScale + 1.4,
+          (typeof getEnemyVisualTopY === 'function' ? getEnemyVisualTopY(enemy) + 0.85 : enemy.y + baseStats.radius * 2 * eliteScale + 1.4),
           enemy.z
         );
         marker.material.rotation = time * 1.2;
@@ -298,8 +299,12 @@ function renderGameFrame(dt) {
       }
     } else if (enemy.type === 's') {
       const hasWings = ud.towerId !== 'ash';
+      const eliteScale = enemy.eliteScale || 1;
       const hover = hasWings ? 0.36 + Math.sin(time * 6.5 + enemy.x) * 0.14 : 0;
-      enemy.mesh.position.set(enemy.x, enemy.y + baseStats.radius + hover, enemy.z);
+      const yOffset = ud.towerId === 'ash'
+        ? ud.rootScale * 1.02 * (enemy.scaleY || 1) * eliteScale
+        : enemy.mobProfile ? 0 : baseStats.radius + hover + (eliteScale - 1) * ud.rootScale;
+      enemy.mesh.position.set(enemy.x, enemy.y + yOffset, enemy.z);
       enemy.mesh.rotation.set(
         0, hasWings ? Math.atan2(dx, dz) : time * 0.35 + enemy.x * 0.5,
         hasWings ? Math.sin(time * 7 + enemy.x) * 0.12 : 0
@@ -315,6 +320,10 @@ function renderGameFrame(dt) {
       mobPose.pulse = enemy.pulsePose || 0;
       ud.animate?.(ud.joints, mobPose);
       ud.glow.color.setScalar(1 + mobPose.pulse * 0.24);
+      if (ud.shield) {
+        ud.shield.visible = !!enemy.shield;
+        if (ud.shield.visible) ud.shield.rotation.y = time * 0.8;
+      }
       mobPose.gait = undefined;
     } else if (enemy.type === 'r') {
       enemy.mesh.position.set(enemy.x, enemy.y + baseStats.radius, enemy.z);
@@ -404,7 +413,6 @@ function renderGameFrame(dt) {
       const scale = ud.rootScale * eliteScale;
       if (enemy.type === 's') {
         enemy.mesh.scale.set(scale * (enemy.scaleXZ || 1), scale * (enemy.scaleY || 1), scale * (enemy.scaleXZ || 1));
-        enemy.mesh.position.y += (eliteScale - 1) * ud.rootScale;
       } else {
         enemy.mesh.scale.setScalar(scale);
       }
@@ -415,7 +423,7 @@ function renderGameFrame(dt) {
         marker.material = ELITE_MARKER_MATERIALS[enemy.eliteType];
         marker.position.set(
           enemy.x,
-          enemy.y + baseStats.radius * 2 * eliteScale + 1.4,
+          (typeof getEnemyVisualTopY === 'function' ? getEnemyVisualTopY(enemy) + 0.85 : enemy.y + baseStats.radius * 2 * eliteScale + 1.4),
           enemy.z
         );
         marker.material.rotation = time * 1.2;
@@ -522,7 +530,7 @@ function renderGameFrame(dt) {
       if (enemyFireCount >= 100) continue;
       _projectileDummyObj.position.set(proj.x, proj.y, proj.z);
       _projectileDummyObj.rotation.set(0, flyYaw, spinRoll);
-      _projectileDummyObj.scale.setScalar(pulseScale * (proj.ashWarning ? 1.6 : proj.voidSource ? 1.24 : 1));
+      _projectileDummyObj.scale.setScalar(pulseScale * (proj.ashWarning ? 1.6 : proj.voidSource ? 1.24 : proj.iceSource ? 1.18 : 1));
       _projectileDummyObj.updateMatrix();
       enemyProjectileInstancedMesh.setMatrixAt(enemyFireCount++, _projectileDummyObj.matrix);
     } else {

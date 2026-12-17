@@ -682,6 +682,7 @@ function summonMobTestEnemy(type) {
   player.hp = player.maxHp;
   player.ashGripTimer = 0;
   state.chillTimer = 0;
+  resetIceMobStatus(player);
   resetVoidMobStatus(player);
   state.mobTest.type = type;
   const enemy = spawnEnemy(type, spawnX, spawnZ, 1);

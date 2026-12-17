@@ -184,7 +184,8 @@ function voidJellyStrike(enemy, ai) {
   if (ai.attack === 'eye') {
     const yaw = Math.atan2(ai.aimX - enemy.x, ai.aimZ - enemy.z);
     enemy.facingYaw = yaw;
-    const scale = MOB_MODEL_SCALE.t * (enemy.eliteScale || 1);
+    const baseScale = typeof getMobModelScale === 'function' ? getMobModelScale('void', 't') : MOB_MODEL_SCALE.t;
+    const scale = baseScale * (enemy.eliteScale || 1);
     const pitch = enemy.pitch;
     const roll = enemy.roll;
     const localX = -VOID_JELLY_BELL_Y * Math.sin(roll);
@@ -211,6 +212,9 @@ const VOID_JELLY = {
   radius: 0.96,
   flying: true,
 
+  spawnOffsetY() {
+    return VOID_JELLY_HOVER;
+  },
   init(enemy) {
     enemy.voidJelly = {
       floorY: enemy.targetY, age: 0, vx: 0, vz: 0,
@@ -326,7 +330,8 @@ const VOID_JELLY = {
   die(enemy) {
     const { x, y, z } = enemy;
     const floor = enemy.voidJelly.floorY;
-    const coreY = y + VOID_JELLY_BELL_Y * MOB_MODEL_SCALE.t * (enemy.eliteScale || 1);
+    const baseScale = typeof getMobModelScale === 'function' ? getMobModelScale('void', 't') : MOB_MODEL_SCALE.t;
+    const coreY = y + VOID_JELLY_BELL_Y * baseScale * (enemy.eliteScale || 1);
     for (let i = 0; i < 7; i++) {
       const a = i * (2 * Math.PI / 7);
       spawnGlobalBolt(x + Math.cos(a) * 1.55, coreY + Math.sin(a * 3) * 0.57,

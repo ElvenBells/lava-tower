@@ -1,7 +1,8 @@
-const ASH_LEAPER_SLASH_RANGE = 2.25;
-const ASH_LEAPER_SLASH_ANGLE = 0.82;
-const ASH_LEAPER_LANDING_RANGE = 2.5;
-const ASH_LEAPER_FLIGHT_TIME = 0.57;
+const ASH_LEAPER_SLASH_RANGE = 2.4;
+const ASH_LEAPER_SLASH_ANGLE = 0.85;
+const ASH_LEAPER_LANDING_RANGE = 2.6;
+const ASH_LEAPER_RING_RADIUS = 4.1;
+const ASH_LEAPER_FLIGHT_TIME = 0.42;
 
 function buildAshLeaper(art) {
   const rock = new THREE.IcosahedronGeometry(1, 0);
@@ -23,7 +24,6 @@ function buildAshLeaper(art) {
   art.spike('tail', [-0.12, -0.14, -0.51], [-0.25, 0.02, -0.91], 0.105, 0, edge, false, 4);
   art.spike('tail', [-0.07, -0.01, -0.3], [-0.15, 0.15, -0.57], 0.084, 0, plate, false, 4);
 
-  // Overlapping, asymmetrical masses of glass keep the serrated silhouette readable from above.
   for (const [i, [x, y, z, length, width, lean]] of [
     [0.06, 1.23, 0.42, 0.32, 0.16, -0.19],
     [-0.11, 1.28, 0.2, 0.58, 0.21, 0.23],
@@ -87,7 +87,8 @@ function buildAshLeaper(art) {
     }
   }
 
-  const arcEnd = ASH_LEAPER_SLASH_RANGE / MOB_MODEL_SCALE.l;
+  const ashLeaperScale = typeof getMobModelScale === 'function' ? getMobModelScale('ash', 'l') : MOB_MODEL_SCALE.l;
+  const arcEnd = ASH_LEAPER_SLASH_RANGE / ashLeaperScale;
   const arcStart = -Math.PI / 2 - ASH_LEAPER_SLASH_ANGLE;
   const arcLength = 2 * ASH_LEAPER_SLASH_ANGLE;
   const warning = new THREE.RingGeometry(arcEnd - 0.085, arcEnd, 18, 1, arcStart, arcLength);
@@ -107,75 +108,112 @@ function buildAshLeaper(art) {
     const cut = Math.max(0, pose.attack);
     const lift = Math.max(0, pose.jump);
     const coil = Math.max(0, -pose.jump);
+    const slashSide = pose.gait === -1 ? -1 : 1; // Чередование левой и правой лапы в серии «Обсидиановый разрез»
     const sway = Math.sin(pose.time * 1.9);
     joints.body.position.y = -0.225 * coil + 0.04 * lift + 0.032 * Math.abs(pose.stride);
-    joints.body.rotation.x = 0.08 * coil - 0.16 * lift - 0.14 * windup + 0.11 * cut;
-    joints.body.rotation.y = 0.26 * windup - 0.36 * cut;
-    joints.body.rotation.z = 0.08 * windup - 0.13 * cut;
+    joints.body.rotation.x = 0.08 * coil - 0.16 * lift - 0.16 * windup + 0.14 * cut;
+    joints.body.rotation.y = slashSide * (0.38 * windup - 0.56 * cut); // Доворот корпуса на ~30–45°
+    joints.body.rotation.z = slashSide * (0.10 * windup - 0.16 * cut);
     joints.head.rotation.x = 0.13 * coil - 0.13 * lift - 0.075 * pose.stride;
-    joints.jaw.rotation.x = 0.08 + 0.05 * sway + 0.29 * coil + 0.25 * cut;
-    joints.tail.rotation.y = 0.14 * sway - 0.25 * pose.stride + 0.17 * windup;
+    joints.jaw.rotation.x = 0.08 + 0.05 * sway + 0.29 * coil + 0.28 * cut;
+    joints.tail.rotation.y = 0.14 * sway - 0.25 * pose.stride + slashSide * 0.22 * windup;
     joints.tail.rotation.x = 0.18 * lift - 0.26 * coil;
     for (const { hip, shin, side, front } of legs) {
       const step = pose.stride * side * (front ? 1 : -1);
-      const slashing = front && side === 1;
-      joints[hip].rotation.x = (front ? -0.43 : 0.73) * lift - (front ? 0.5 : 0.63) * coil + 0.24 * step - (slashing ? 0.56 * windup + 0.34 * cut : 0);
-      joints[hip].rotation.y = slashing ? 0.48 * windup - 0.78 * cut : 0;
+      const slashing = front && side === slashSide;
+      joints[hip].rotation.x = (front ? -0.43 : 0.73) * lift - (front ? 0.5 : 0.63) * coil + 0.24 * step - (slashing ? 0.72 * windup + 0.40 * cut : 0);
+      joints[hip].rotation.y = slashing ? side * (0.52 * windup - 0.85 * cut) : 0;
       joints[hip].rotation.z = side * (0.08 * lift - 0.12 * coil);
       joints[shin].rotation.x = (front ? -0.27 : 0.41) * coil + (front ? 0.44 : -0.67) * lift + 0.16 * Math.max(0, step);
     }
     joints.slashTell.visible = windup > 0;
-    joints.slashArc.visible = cut > 0.48;
-    joints.slashArc.rotation.y = 0.5 * (cut - 1);
+    joints.slashArc.visible = cut > 0.45;
+    joints.slashArc.scale.x = slashSide;
+    joints.slashArc.rotation.y = slashSide * 0.55 * (cut - 1);
   };
 }
 
-function ashLeaperAim(enemy, target, distance) {
+function ashLeaperAim(enemy, target, distance, flightTime = ASH_LEAPER_FLIGHT_TIME) {
   const yaw = Math.atan2(target.x - enemy.x, target.z - enemy.z);
   enemy.facingYaw = yaw;
-  enemy.leaperVX = Math.sin(yaw) * distance / ASH_LEAPER_FLIGHT_TIME;
-  enemy.leaperVZ = Math.cos(yaw) * distance / ASH_LEAPER_FLIGHT_TIME;
+  enemy.leaperVX = Math.sin(yaw) * distance / flightTime;
+  enemy.leaperVZ = Math.cos(yaw) * distance / flightTime;
 }
 
-function ashLeaperMarkLanding(enemy, groundY, duration) {
+function ashLeaperMarkLanding(enemy, groundY, duration, radius = ASH_LEAPER_LANDING_RANGE) {
   const x = enemy.x + enemy.leaperVX * duration;
   const z = enemy.z + enemy.leaperVZ * duration;
   const ground = getGroundHeightAt(x, groundY, z);
   if (ground > state.lavaY + 0.3 && Math.abs(ground - groundY) < 1.2) {
-    spawnWaveRingEffect(x, ground, z, ASH_LEAPER_LANDING_RANGE, 0xe85926);
+    spawnWaveRingEffect(x, ground, z, radius, 0xe85926);
   }
 }
 
-function ashLeaperLand(enemy, groundY, dist) {
+function ashLeaperDoSlashHit(enemy) {
+  const ux = Math.sin(enemy.facingYaw);
+  const uz = Math.cos(enemy.facingYaw);
+  const cone = Math.cos(ASH_LEAPER_SLASH_ANGLE);
+  for (const unit of getLivingPlayers()) {
+    const dx = unit.x - enemy.x;
+    const dz = unit.z - enemy.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance <= ASH_LEAPER_SLASH_RANGE && dx * ux + dz * uz >= distance * cone &&
+        Math.abs(unit.y - enemy.y) < 1.55 &&
+        !isArenaBarrierAt(enemy.x + dx * 0.5, enemy.y, enemy.z + dz * 0.5)) {
+      ashMobHit(enemy, unit, 10);
+      ashMobPushUnit(unit, enemy.x, enemy.z, 2.8, 0);
+    }
+  }
+  spawnSparkBurst(enemy.x + ux * 1.15, enemy.y + 0.42, enemy.z + uz * 1.15, 11, 'fire');
+}
+
+function ashLeaperLand(enemy, groundY, dist, withFireRing) {
   enemy.y = groundY;
-  enemy.jumpState = 'land';
+  enemy.jumpState = withFireRing ? 'ring-land' : 'land';
   enemy.jumpTimer = 0;
-  enemy.jumpPose = -0.88;
-  enemy.attackCooldown = 1.4;
+  enemy.jumpPose = -0.92;
+  enemy.pitch = 0;
+  enemy.roll = 0;
+  enemy.attackCooldown = withFireRing ? 1.55 : 1.05;
   if (groundY <= state.lavaY + 0.3) return;
-  ashMobBlast(enemy, enemy.x, groundY, enemy.z, ASH_LEAPER_LANDING_RANGE, 15);
-  spawnFireLandingRing(enemy.x, groundY, enemy.z);
-  spawnWaveRingEffect(enemy.x, groundY, enemy.z, ASH_LEAPER_LANDING_RANGE, 0xff7427);
-  spawnSparkBurst(enemy.x, groundY, enemy.z, 22, 'land');
-  spawnSmokePuff(enemy.x, groundY, enemy.z, 8);
-  if (dist < 12) triggerScreenShake(0.18);
+  if (withFireRing) {
+    // Усиленное приземление: расходящееся огненное кольцо высотой по колено (~4.1 м), которое можно перепрыгнуть!
+    spawnAshFireRing(enemy, enemy.x, groundY, enemy.z, ASH_LEAPER_RING_RADIUS, 7.6, 14);
+    spawnFireLandingRing(enemy.x, groundY, enemy.z);
+    spawnSparkBurst(enemy.x, groundY, enemy.z, 28, 'land');
+    spawnSmokePuff(enemy.x, groundY, enemy.z, 10);
+    if (dist < 14) triggerScreenShake(0.24);
+  } else {
+    ashMobBlast(enemy, enemy.x, groundY, enemy.z, 1.85, 9, { knockback: 3.4 });
+    spawnWaveRingEffect(enemy.x, groundY, enemy.z, 1.85, 0xff7427);
+    spawnSparkBurst(enemy.x, groundY, enemy.z, 16, 'land');
+    spawnSmokePuff(enemy.x, groundY, enemy.z, 6);
+  }
 }
 
 const ASH_LEAPER = {
   hp: 27,
-  speed: 5.15,
+  speed: 5.3,
   radius: 0.73,
 
   init(enemy) {
     enemy.leaperVX = 0;
     enemy.leaperVZ = 0;
+    enemy.leaperPrevHp = enemy.hp;
+    enemy.leaperLungeHit = false;
+    enemy.leaperHighRing = false;
+    enemy.leaperRingCooldown = 2.6 + Math.random() * 1.4;
     enemy.attackPose = 0;
     enemy.jumpPose = 0;
+    enemy.gaitPhase = 1;
+    enemy.pitch = 0;
+    enemy.roll = 0;
   },
 
   move(enemy, target, dt, motion) {
-    if (enemy.jumpState === 'idle') {
-      if (motion.distance < 1.3 && Math.abs(target.y - enemy.y) < 1.55) {
+    const st = enemy.jumpState;
+    if (st === 'idle') {
+      if (motion.distance < 1.4 && Math.abs(target.y - enemy.y) < 1.55) {
         motion.vx = motion.vz = 0;
         motion.navigate = false;
       }
@@ -184,7 +222,13 @@ const ASH_LEAPER = {
     motion.navigate = false;
     motion.vx = 0;
     motion.vz = 0;
-    if (enemy.jumpState !== 'lunge') return;
+    if (st === 'disengage') {
+      const k = Math.max(0, 1 - enemy.jumpTimer / 0.34);
+      motion.vx = enemy.leaperVX * k;
+      motion.vz = enemy.leaperVZ * k;
+      return;
+    }
+    if (st !== 'lunge') return;
 
     const time = Math.min(dt, Math.max(0, enemy.leaperDuration - enemy.jumpTimer));
     enemy.leaperStartX = enemy.x;
@@ -193,7 +237,6 @@ const ASH_LEAPER = {
     enemy.leaperStepZ = enemy.leaperVZ * time;
     const nextX = enemy.x + enemy.leaperStepX;
     const nextZ = enemy.z + enemy.leaperStepZ;
-    // Probe at floor level: even mid-lunge the leaper must strike a seal or wall, not pass over it.
     if (enemy.leaperStepX && !isArenaBarrierAt(nextX, enemy.leaperGroundY, enemy.z)) {
       motion.vx = enemy.leaperStepX / dt;
     }
@@ -203,45 +246,105 @@ const ASH_LEAPER = {
   },
 
   step(enemy, target, dt, groundY, dist, blocked) {
-    if (enemy.jumpState !== 'lunge') ashMobGround(enemy, groundY, dt);
+    const hpDrop = (enemy.leaperPrevHp ?? enemy.hp) - enemy.hp;
+    enemy.leaperPrevHp = enemy.hp;
+    enemy.leaperRingCooldown -= dt;
+
+    // Реакция на урон: сбивание в воздухе -> переворот и оглушение на 0.72 с; на земле -> срыв сжатия
+    if (hpDrop > 0.05) {
+      if (enemy.jumpState === 'lunge' || enemy.jumpState === 'wallCling') {
+        enemy.jumpState = 'airStun';
+        enemy.jumpTimer = 0;
+        enemy.leaperVX = enemy.leaperVZ = 0;
+        spawnSparkBurst(enemy.x, enemy.y + 0.5, enemy.z, 12, 'land');
+      } else if (enemy.jumpState === 'spring' && hpDrop >= enemy.maxHp * 0.14) {
+        enemy.jumpState = 'idle';
+        enemy.jumpTimer = 0;
+        enemy.jumpPose = 0;
+        enemy.attackCooldown = 0.55;
+      }
+    }
+
+    if (enemy.jumpState !== 'lunge' && enemy.jumpState !== 'wallCling') ashMobGround(enemy, groundY, dt);
     if (enemy.jumpState !== 'idle') enemy.jumpTimer += dt;
+
     switch (enemy.jumpState) {
+      case 'airStun': {
+        const k = Math.min(1, enemy.jumpTimer / 0.72);
+        enemy.pitch = Math.PI * (1 - k) * 0.75;
+        enemy.roll = Math.sin(k * Math.PI * 3) * 0.42 * (1 - k);
+        enemy.jumpPose = -0.65 * (1 - k);
+        if (k >= 1) {
+          enemy.jumpState = 'idle';
+          enemy.pitch = 0;
+          enemy.roll = 0;
+          enemy.facingYaw = undefined;
+        }
+        break;
+      }
       case 'idle':
-        if (enemy.attackCooldown > 0 || Math.abs(target.y - enemy.y) > 2.1) break;
+        enemy.pitch *= Math.max(0, 1 - 10 * dt);
+        enemy.roll *= Math.max(0, 1 - 10 * dt);
+        if (enemy.attackCooldown > 0 || Math.abs(target.y - enemy.y) > 2.2) break;
         if (dist <= ASH_LEAPER_SLASH_RANGE) {
+          // Серия «Обсидиановый разрез» (левая -> правая лапа -> отскок)
           ashLeaperAim(enemy, target, 0);
-          enemy.jumpState = 'slashTell';
+          enemy.gaitPhase = -1;
+          enemy.jumpState = 'slash1-windup';
           enemy.jumpTimer = 0;
           enemy.attackPose = -0.05;
-        } else if (dist < 8 && groundY > state.lavaY + 0.3) {
-          ashLeaperAim(enemy, target, dist);
+        } else if (dist >= 3.8 && dist <= 9.8 && groundY > state.lavaY + 0.3) {
+          // Пружинящий наскок (или высокий прыжок с Огненным кольцом по кулдауну)
+          enemy.leaperHighRing = enemy.leaperRingCooldown <= 0 && dist >= 4.4;
+          const dur = enemy.leaperHighRing ? 0.62 : ASH_LEAPER_FLIGHT_TIME;
+          // Настильный бросок проходит сквозь точку цели (+1.4 м за спину)
+          ashLeaperAim(enemy, target, enemy.leaperHighRing ? dist : Math.min(9.5, dist + 1.4), dur);
+          enemy.leaperDuration = dur;
           enemy.jumpState = 'spring';
           enemy.jumpTimer = 0;
           enemy.jumpPose = -0.05;
-          ashLeaperMarkLanding(enemy, groundY, ASH_LEAPER_FLIGHT_TIME);
+          ashLeaperMarkLanding(enemy, groundY, dur, enemy.leaperHighRing ? ASH_LEAPER_RING_RADIUS : ASH_LEAPER_LANDING_RANGE);
         }
         break;
       case 'spring': {
-        const k = Math.min(1, enemy.jumpTimer / 0.44);
+        const k = Math.min(1, enemy.jumpTimer / 0.34);
         enemy.jumpPose = -k;
         if (k < 1) break;
         enemy.jumpState = 'lunge';
         enemy.jumpTimer = 0;
         enemy.leaperGroundY = groundY;
         enemy.leaperStartY = enemy.y;
-        enemy.leaperDuration = ASH_LEAPER_FLIGHT_TIME;
         enemy.leaperRebounded = false;
-        spawnSparkBurst(enemy.x, enemy.y + 0.8, enemy.z, 11, 'takeoff');
-        ashLeaperMarkLanding(enemy, groundY, ASH_LEAPER_FLIGHT_TIME);
+        enemy.leaperLungeHit = false;
+        spawnSparkBurst(enemy.x, enemy.y + 0.65, enemy.z, 11, 'takeoff');
+        break;
+      }
+      case 'wallCling': {
+        // Фиксация на стене (~0.20 с) -> прицельный отскок в арену (часто с Огненным кольцом!)
+        const k = Math.min(1, enemy.jumpTimer / 0.20);
+        enemy.jumpPose = -0.95;
+        enemy.pitch = -0.45 * (1 - k);
+        if (k < 1) break;
+        enemy.jumpState = 'lunge';
+        enemy.jumpTimer = 0;
+        enemy.pitch = 0;
+        enemy.leaperRebounded = true;
+        enemy.leaperLungeHit = false;
+        enemy.leaperHighRing = true;
+        enemy.leaperRingCooldown = 3.8;
+        const reboundDist = Math.max(3.2, Math.min(7.5, dist));
+        enemy.leaperDuration = 0.52;
+        ashLeaperAim(enemy, target, reboundDist, enemy.leaperDuration);
+        enemy.leaperStartY = Math.max(enemy.y, groundY + 0.6);
+        spawnSparkBurst(enemy.x, enemy.y + 0.45, enemy.z, 14, 'takeoff');
+        ashLeaperMarkLanding(enemy, groundY, enemy.leaperDuration, ASH_LEAPER_RING_RADIUS);
         break;
       }
       case 'lunge': {
-        // The common ground probe is throttled when a target retreats out of melee range.
         if (dist >= 15) enemy.groundY = groundY = getGroundHeightAt(enemy.x, enemy.leaperGroundY, enemy.z);
         let hitX = Math.abs(enemy.x - enemy.leaperStartX - enemy.leaperStepX) > 0.001;
         let hitZ = Math.abs(enemy.z - enemy.leaperStartZ - enemy.leaperStepZ) > 0.001;
         if (groundY <= state.lavaY + 0.3 || Math.abs(groundY - enemy.leaperGroundY) > 0.75) {
-          // A lunge also respects unsupported edges on ordinary floors with no course tile check.
           enemy.x = enemy.leaperStartX;
           enemy.z = enemy.leaperStartZ;
           enemy.groundY = groundY = enemy.leaperGroundY;
@@ -250,63 +353,110 @@ const ASH_LEAPER = {
         enemy.leaperGroundY = groundY;
         if (blocked || hitX || hitZ) {
           if (!enemy.leaperRebounded) {
-            enemy.leaperRebounded = true;
-            if (!hitX && !hitZ) hitX = hitZ = true;
-            enemy.leaperVX *= hitX ? -0.72 : 0.72;
-            enemy.leaperVZ *= hitZ ? -0.72 : 0.72;
-            enemy.facingYaw = Math.atan2(enemy.leaperVX, enemy.leaperVZ);
-            enemy.leaperStartY = Math.max(enemy.y, groundY);
-            enemy.leaperDuration = 0.36;
+            // Зацеп всеми четырьмя лапами за стену/колонну на 0.20 с и новый бросок!
+            enemy.jumpState = 'wallCling';
             enemy.jumpTimer = 0;
+            enemy.leaperVX = enemy.leaperVZ = 0;
             spawnSparkBurst(enemy.x, enemy.y + 0.42, enemy.z, 14, 'fire');
             spawnSlagBurst(enemy.x, groundY, enemy.z, 4, 0.52);
-            ashLeaperMarkLanding(enemy, groundY, enemy.leaperDuration);
+            break;
           } else {
-            // One rebound per lunge keeps corners from trapping the leaper in a bounce loop.
             enemy.leaperVX = enemy.leaperVZ = 0;
           }
         }
-        const k = Math.min(1, enemy.jumpTimer / enemy.leaperDuration);
-        const height = enemy.leaperRebounded ? 0.55 : 1.42;
-        enemy.y = Math.max(groundY, enemy.leaperStartY + (groundY - enemy.leaperStartY) * k + 4 * height * k * (1 - k));
-        enemy.jumpPose = Math.max(0.25, 1 - 1.15 * k);
-        if (k === 1) ashLeaperLand(enemy, groundY, dist);
-        break;
-      }
-      case 'slashTell': {
-        const k = Math.min(1, enemy.jumpTimer / 0.38);
-        enemy.attackPose = -k;
-        if (k < 1) break;
-        enemy.jumpState = 'slash';
-        enemy.jumpTimer = 0;
-        enemy.attackPose = 1;
-        enemy.attackCooldown = 1.26;
-        const ux = Math.sin(enemy.facingYaw);
-        const uz = Math.cos(enemy.facingYaw);
-        const cone = Math.cos(ASH_LEAPER_SLASH_ANGLE);
-        for (const unit of getLivingPlayers()) {
-          const dx = unit.x - enemy.x;
-          const dz = unit.z - enemy.z;
-          const distance = Math.hypot(dx, dz);
-          if (distance <= ASH_LEAPER_SLASH_RANGE && dx * ux + dz * uz >= distance * cone &&
-              Math.abs(unit.y - enemy.y) < 1.55 &&
-              !isArenaBarrierAt(enemy.x + dx * 0.5, enemy.y, enemy.z + dz * 0.5)) {
-            ashMobHit(enemy, unit, 11);
+        // Сквозной удар когтями при пролёте через цель в Пружинящем наскоке
+        if (!enemy.leaperLungeHit && !enemy.leaperHighRing && Math.abs(target.y - enemy.y) < 1.5) {
+          const dSq = (target.x - enemy.x) ** 2 + (target.z - enemy.z) ** 2;
+          if (dSq <= (enemy.radius + 0.72) ** 2) {
+            enemy.leaperLungeHit = true;
+            ashMobHit(enemy, target, 10);
+            ashMobPushUnit(target, enemy.x, enemy.z, 3.6, 0);
+            spawnSparkBurst(target.x, target.y + 0.65, target.z, 10, 'fire');
           }
         }
-        spawnSparkBurst(enemy.x + ux * 1.1, enemy.y + 0.38, enemy.z + uz * 1.1, 10, 'fire');
+        const k = Math.min(1, enemy.jumpTimer / enemy.leaperDuration);
+        const height = enemy.leaperHighRing ? 2.55 : 0.85;
+        // При Огненном кольце на второй половине траектории ускоренно пикирует вниз
+        const arc = enemy.leaperHighRing && k > 0.5
+          ? 4 * k * (1 - k) * (1 - (k - 0.5) * 0.55)
+          : 4 * k * (1 - k);
+        enemy.y = Math.max(groundY, enemy.leaperStartY + (groundY - enemy.leaperStartY) * k + height * arc);
+        enemy.pitch = enemy.leaperHighRing && k > 0.48 ? 0.52 * ((k - 0.48) / 0.52) : 0;
+        enemy.jumpPose = Math.max(0.25, 1 - 1.15 * k);
+        if (k === 1) {
+          if (enemy.leaperHighRing) enemy.leaperRingCooldown = 4.2;
+          ashLeaperLand(enemy, groundY, dist, enemy.leaperHighRing);
+        }
         break;
       }
-      case 'slash':
-        enemy.attackPose = Math.max(0, 1 - enemy.jumpTimer / 0.34);
-        if (enemy.attackPose === 0) {
+      case 'slash1-windup': {
+        const k = Math.min(1, enemy.jumpTimer / 0.28);
+        enemy.attackPose = -k;
+        if (k < 1) break;
+        enemy.jumpState = 'slash1';
+        enemy.jumpTimer = 0;
+        enemy.attackPose = 1;
+        ashLeaperDoSlashHit(enemy);
+        break;
+      }
+      case 'slash1':
+        enemy.attackPose = Math.max(0, 1 - enemy.jumpTimer / 0.16);
+        if (enemy.jumpTimer >= 0.16) {
+          // Второй быстрый взмах правой лапой с доворотом корпуса
+          ashLeaperAim(enemy, target, 0);
+          enemy.gaitPhase = 1;
+          enemy.jumpState = 'slash2-windup';
+          enemy.jumpTimer = 0;
+          enemy.attackPose = -0.1;
+        }
+        break;
+      case 'slash2-windup': {
+        const k = Math.min(1, enemy.jumpTimer / 0.20);
+        enemy.attackPose = -k;
+        if (k < 1) break;
+        enemy.jumpState = 'slash2';
+        enemy.jumpTimer = 0;
+        enemy.attackPose = 1;
+        ashLeaperDoSlashHit(enemy);
+        break;
+      }
+      case 'slash2':
+        enemy.attackPose = Math.max(0, 1 - enemy.jumpTimer / 0.20);
+        if (enemy.jumpTimer >= 0.20) {
+          // После связки отскакивает назад/вбок, чтобы не зависать в клинче
+          const awayX = enemy.x - target.x;
+          const awayZ = enemy.z - target.z;
+          const d = Math.hypot(awayX, awayZ) || 1;
+          const side = Math.random() < 0.5 ? -1 : 1;
+          enemy.leaperVX = ((awayX / d) * 0.82 - (awayZ / d) * side * 0.57) * 7.8;
+          enemy.leaperVZ = ((awayZ / d) * 0.82 + (awayX / d) * side * 0.57) * 7.8;
+          enemy.jumpState = 'disengage';
+          enemy.jumpTimer = 0;
+          enemy.attackCooldown = 0.85;
+          spawnSparkBurst(enemy.x, groundY + 0.12, enemy.z, 7, 'takeoff');
+        }
+        break;
+      case 'disengage': {
+        const k = Math.min(1, enemy.jumpTimer / 0.34);
+        enemy.jumpPose = 0.55 * Math.sin(k * Math.PI);
+        if (k >= 1) {
+          enemy.jumpState = 'idle';
+          enemy.jumpPose = 0;
+          enemy.facingYaw = undefined;
+        }
+        break;
+      }
+      case 'land':
+        enemy.jumpPose = -0.88 * Math.max(0, 1 - enemy.jumpTimer / 0.38);
+        if (enemy.jumpTimer >= 0.38) {
           enemy.jumpState = 'idle';
           enemy.facingYaw = undefined;
         }
         break;
-      case 'land':
-        enemy.jumpPose = -0.88 * Math.max(0, 1 - enemy.jumpTimer / 0.43);
-        if (enemy.jumpTimer >= 0.43) {
+      case 'ring-land':
+        // Уязвимая низкая стойка ~0.88 с после Огненного кольца — главное окно для контратаки
+        enemy.jumpPose = -0.92 * Math.max(0, 1 - enemy.jumpTimer / 0.88);
+        if (enemy.jumpTimer >= 0.88) {
           enemy.jumpState = 'idle';
           enemy.facingYaw = undefined;
         }
@@ -315,9 +465,14 @@ const ASH_LEAPER = {
   },
 
   die(enemy) {
-    spawnSlagBurst(enemy.x, enemy.y, enemy.z, 13, 0.83);
-    spawnSparkBurst(enemy.x, enemy.y + 0.38, enemy.z, 29, 'fire');
-    spawnSmokePuff(enemy.x, enemy.y, enemy.z, 8);
-    spawnWaveRingEffect(enemy.x, enemy.y, enemy.z, 1.45, 0xff5b26);
+    // Предсмертная задержка (~0.28 с) -> осколочный взрыв среднего радиуса (3.0 м) с отбрасыванием
+    spawnSparkBurst(enemy.x, enemy.y + 0.38, enemy.z, 12, 'fire');
+    spawnSmokePuff(enemy.x, enemy.y, enemy.z, 5);
+    spawnAshDelayedDetonation(enemy, enemy.x, enemy.y, enemy.z, 0.28, 3.0, 11, {
+      knockback: 6.5,
+      color: 0xff5b26,
+      shards: true,
+      sparks: 30
+    });
   }
 };

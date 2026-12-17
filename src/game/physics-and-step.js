@@ -939,7 +939,11 @@ function updateFloorMiniQuestStep(dt) {
       if (stillInList) {
         aliveGuardians++;
         entry.markerGroup.visible = true;
-        entry.markerGroup.position.set(e.x, e.y + (e.radius || 1.2) * 2.1 + 1.1, e.z);
+        entry.markerGroup.position.set(
+          e.x,
+          (typeof getEnemyVisualTopY === 'function' ? getEnemyVisualTopY(e) + 0.95 : e.y + (e.radius || 1.2) * 2.1 + 1.1),
+          e.z
+        );
         entry.haloRing.rotation.z = time * 2.5 + i;
         entry.sigilGem.rotation.y = -time * 3.0;
         entry.sigilGem.position.y = 0.65 + Math.sin(time * 5 + i) * 0.15;
@@ -2402,13 +2406,14 @@ function updateCoopPeersStep(dt) {
     const dist = hypot2D(dx, dz);
     if (dist > 0.35) {
       const spd = Math.min(dist * 3.4, moveSpeedCap) *
-        (peer.ashGripTimer > 0 || peer.voidSlowTimer > 0 ? 0.55 : 1);
+        (peer.ashGripTimer > 0 || peer.voidSlowTimer > 0 || peer.iceSlowTimer > 0 ? 0.55 : 1);
       peer.x += (dx / dist) * spd * dt;
       peer.z += (dz / dist) * spd * dt;
       peer.facingAngle = Math.atan2(dx, dz);
     }
-    if (peer.voidImpulseX || peer.voidImpulseZ) {
-      const x = peer.x + peer.voidImpulseX * dt, z = peer.z + peer.voidImpulseZ * dt;
+    if (peer.voidImpulseX || peer.voidImpulseZ || peer.iceImpulseX || peer.iceImpulseZ) {
+      const x = peer.x + ((peer.voidImpulseX || 0) + (peer.iceImpulseX || 0)) * dt,
+        z = peer.z + ((peer.voidImpulseZ || 0) + (peer.iceImpulseZ || 0)) * dt;
       if (!isArenaBarrierAt(x, peer.y, z) && getGroundHeightAt(x, peer.y, z) >= peer.lastGroundY - 1.4) {
         peer.x = x;
         peer.z = z;
@@ -2733,6 +2738,7 @@ function updateGameStep(dt) {
   state.elapsedTime += dt;
   for (const unit of state.players) {
     if (unit.ashGripTimer > 0) unit.ashGripTimer -= dt;
+    decayIceMobStatus(unit, dt);
     decayVoidMobStatus(unit, dt);
   }
   if (state.campaignModeId === 'fortress_12') updateFortressRune(player, !isPlayerInEmber && player.hp > 0);
@@ -2775,6 +2781,7 @@ function updateGameStep(dt) {
     updateCombatDeployablesStep(dt);
   }
   updateAshMobEffects(dt);
+  updateIceMobEffects(dt);
   updateVoidMobEffects(dt);
 
   // Шаг разрушаемого окружения: паровые струи, сингулярные вихри, баффы реликвариев, лава
@@ -2795,7 +2802,7 @@ function updateGameStep(dt) {
     (1 + 0.08 * state.tomeLevels.spd) *
     (state.playerSpeedMultiplier || 1) *
     (state.chillTimer > 0 ? 0.55 : 1) *
-    (player.ashGripTimer > 0 || player.voidSlowTimer > 0 ? 0.55 : 1) *
+    (player.ashGripTimer > 0 || player.voidSlowTimer > 0 || player.iceSlowTimer > 0 ? 0.55 : 1) *
     lavaSlowFactor *
     coreCarrierSlowFactor *
     polarSpeedBoost *
@@ -2916,12 +2923,13 @@ function updateGameStep(dt) {
     velocityZ *= capScale;
   }
 
-  if (state.towerConfig.isSlipperyIce && !isPlayerInEmber) {
+  if ((state.towerConfig.isSlipperyIce || player.iceSlickTimer > 0) && !isPlayerInEmber) {
     if (state.slideTimer > 0) {
       player.iceVelocityX = velocityX;
       player.iceVelocityZ = velocityZ;
     } else {
-      const blend = Math.min(1, dt * (player.isGrounded ? 3.2 : 1.2));
+      const groundGrip = player.iceSlickTimer > 0 ? 1.55 : 3.2;
+      const blend = Math.min(1, dt * (player.isGrounded ? groundGrip : 1.2));
       player.iceVelocityX =
         (player.iceVelocityX || 0) + (velocityX - (player.iceVelocityX || 0)) * blend;
       player.iceVelocityZ =
@@ -2932,8 +2940,8 @@ function updateGameStep(dt) {
   }
 
   if (!isPlayerInEmber) {
-    velocityX += player.voidImpulseX || 0;
-    velocityZ += player.voidImpulseZ || 0;
+    velocityX += (player.voidImpulseX || 0) + (player.iceImpulseX || 0);
+    velocityZ += (player.voidImpulseZ || 0) + (player.iceImpulseZ || 0);
   }
 
   // --- СКОЛЬЖЕНИЕ ПО ЭНЕРГЕТИЧЕСКИМ РЕЛЬСАМ (Grind Rails / Lava Tubes) ---
@@ -3857,6 +3865,10 @@ function updateGameStep(dt) {
 
     if (proj.ashWarning) {
       stepAshMortar(proj, isExpired);
+    } else if (proj.ashBolt) {
+      isExpired ||= stepAshBolt(proj, dt, livingSquad);
+    } else if (proj.iceSource) {
+      isExpired ||= stepIceMobBolt(proj, dt, livingSquad);
     } else if (proj.voidSource) {
       isExpired ||= stepVoidMobBolt(proj, dt, livingSquad);
     } else if (proj.isHostile) {

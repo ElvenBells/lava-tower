@@ -124,8 +124,9 @@ function buildVoidLeaper(art) {
   ribbon('tail', [[0, 0.01, -0.09], [-0.14, 0.16, -0.38], [-0.11, 0.32, -0.73],
     [0.24, 0.29, -1.02], [0.44, 0.19, -1.53]], 0.085, violet, 'veil');
 
-  const near = VOID_LEAPER_MAUL_FRONT / MOB_MODEL_SCALE.l;
-  const radius = VOID_LEAPER_MAUL_RADIUS / MOB_MODEL_SCALE.l;
+  const voidLeaperScale = typeof getMobModelScale === 'function' ? getMobModelScale('void', 'l') : MOB_MODEL_SCALE.l;
+  const near = VOID_LEAPER_MAUL_FRONT / voidLeaperScale;
+  const radius = VOID_LEAPER_MAUL_RADIUS / voidLeaperScale;
   const tell = new THREE.RingGeometry(radius - 0.045, radius, 14, 1, -2.47, 1.79).rotateX(-Math.PI / 2);
   art.joint('maulTell', null, [0, 0.066, near]);
   art.part('maulTell', tell, 0xb86bf4, undefined, undefined, undefined, true);

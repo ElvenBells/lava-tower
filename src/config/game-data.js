@@ -401,6 +401,30 @@ const UPGRADE_POOL = [
 /**
  * Конфигурация трёх рангов боссов (этажи 4, 8 и 12 / 16, 20 и 24 в 3 актах).
  */
+/**
+ * Базовый масштаб 3D-модели героя (приводит видимую высоту модели 1.95 м к эталонным 1.78 м = 1x).
+ */
+const PLAYER_MODEL_SCALE = 0.91;
+
+/**
+ * Откалиброванные масштабы 3D-моделей боссов по башням (этажи 4, 8 и 12, множитель x1.7).
+ * Целевые высоты:
+ *   4 этаж: Архитектор (void) ~7.6м, Хранитель (ice) ~8.8м, Голем (ash) ~11.0м
+ *   8 этаж: Пряха (ice) ~9.8м, Матка (ash) ~10.1м, Пожиратель Фаз (void) ~11.9м
+ *  12 этаж: Буран (ice) ~13.7м, Колосс (ash) ~15.4м, Вестник Коллапса (void) ~20.8м
+ */
+const TOWER_BOSS_SCALES = {
+  ash: { golem: 1.70, womb: 1.73, koloss: 2.60 },
+  ice: { golem: 1.24, womb: 1.51, koloss: 2.06 },
+  void: { golem: 1.11, womb: 1.90, koloss: 2.27 }
+};
+
+function getBossModelScale(towerId, bossKind) {
+  const tower = TOWER_BOSS_SCALES[towerId];
+  if (tower && tower[bossKind] !== undefined) return tower[bossKind];
+  return (BOSS_CONFIGS[bossKind] || BOSS_CONFIGS.golem).scale;
+}
+
 const BOSS_RANK_CYCLE = ['golem', 'womb', 'koloss'];
 const BOSS_CONFIGS = {
   golem: {

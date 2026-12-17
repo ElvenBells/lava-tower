@@ -788,10 +788,18 @@ function updateWombBoss(boss, dt, player, dx, dz, dist) {
 
   boss.isMoving = Number(dist > 20 && !boss.volleyTime && !boss.weak);
 
-  const hoverAmp = towerId === 'ice' ? 0.08 : 0.22;
   if (!boss.isRising) {
-    const descent = towerId === 'ice' ? 1.1 : 1.65;
-    boss.y = boss.baseY + Math.sin(state.elapsedTime * 1.4) * hoverAmp - boss.openAmount * descent;
+    if (towerId === 'ice') {
+      // Наземный шаг паучьих лап и лёгкий присед в уязвимой фазе без отрыва от пола.
+      const strideBob = boss.isMoving ? Math.abs(Math.sin(state.elapsedTime * (isPhase2 ? 7.5 : 5.2))) * 0.06 : 0;
+      boss.y = boss.baseY + strideBob - boss.openAmount * 0.22 * boss.bossScale;
+    } else if (towerId === 'void') {
+      // Червь-сороконожка закреплён в разломе пола: без парения, только лёгкое дыхание и наклон при раскрытии.
+      const writhe = Math.sin(state.elapsedTime * 1.4) * 0.05;
+      boss.y = boss.baseY + writhe - boss.openAmount * 0.32 * boss.bossScale;
+    } else {
+      boss.y = boss.baseY + Math.sin(state.elapsedTime * 1.4) * 0.22 - boss.openAmount * 1.65;
+    }
   }
 
   const summonDuration = isPhase2 ? 4.8 : 6.0;
@@ -1464,7 +1472,7 @@ function renderGolemBoss(boss, ud, dt) {
     // Архитектор поднимает ладони, но не переворачивает посох над головой.
     armR *= 0.27;
     armL *= 0.32;
-    hipY += 0.15 * Math.sin(time * 2.2);
+    hipY += 0.10 + 0.15 * Math.sin(time * 2.2);
     legR = -0.14 + Math.cos(time * 1.7) * 0.08;
     legL = 0.12 + Math.sin(time * 1.7) * 0.08;
   }

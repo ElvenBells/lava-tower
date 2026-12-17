@@ -36,7 +36,12 @@ function buildVoidEye(art) {
     [0, -0.44], [-0.077, -0.215], [-0.117, 0.02], [-0.076, 0.23]], 0.046, 0x160823, true);
   stroke('pupil', [-0.149, 0.196, 0.022], [-0.105, 0.317, 0.011], white, 0.021);
 
-  // Broken obsidian brow plates: thin inlays sit inside the broad carved faces.
+  // Вспыхивающее ядро зрачка для пика наведения и Импульса отторжения
+  art.joint('coreFlash', 'eye', [0, 0, 0.72]);
+  lens('coreFlash', white, [0, 0, 0], [0.34, 0.34, 0.2], true);
+  lens('coreFlash', lilac, [0, 0, 0.02], [0.56, 0.56, 0.26], 'veil');
+
+  // Резные обсидиановые пластины внешнего кольца с рунами
   art.joint('brow', 'eye', [0, 0, 0.43]);
   const outline = [[-0.08, -0.285], [0.14, -0.33], [0.254, -0.117], [0.246, 0.106],
     [0.11, 0.32], [-0.093, 0.284], [-0.15, 0.074], [-0.125, -0.09]];
@@ -68,6 +73,36 @@ function buildVoidEye(art) {
     stroke('inscription', p(-0.063, 0.665), p(0.03, 0.607), white, 0.011);
     stroke('inscription', p(0.03, 0.607), p(0.1, 0.664), lilac, 0.01);
   }
+
+  // Гироскопическое наклонное орбитальное кольцо (вращается в противофазе внешнему руническому кольцу)
+  art.joint('gyroRing', 'body');
+  art.part('gyroRing', new THREE.TorusGeometry(1.24, 0.055, 6, 28), slate, [0, 0, 0], [Math.PI / 2, 0, 0], [1, 1, 1], false);
+  art.part('gyroRing', new THREE.TorusGeometry(1.24, 0.018, 5, 28), lilac, [0, 0.032, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  for (let i = 0; i < 8; i++) {
+    const a = i * full / 8;
+    art.part('gyroRing', stone, i % 2 ? cut : obsidian,
+      [Math.cos(a) * 1.24, 0, Math.sin(a) * 1.24], [0, -a, 0.3], [0.09, 0.075, 0.075], false);
+  }
+
+  // Струящиеся тёмные щупальца-нити снизу под Оком
+  const tendrils = [];
+  for (let i = 0; i < 5; i++) {
+    const name = `tendril${i}`;
+    const spread = (i - 2) * 0.22;
+    const len = 0.62 + (i % 2 === 0 ? 0.22 : 0.05) + (i === 2 ? 0.14 : 0);
+    art.joint(name, 'body', [spread, -0.92, -0.06 + (i % 2) * 0.08]);
+    art.spike(name, [0, 0, 0], [spread * 0.25, -len * 0.55, -0.08], 0.055, 0.028, obsidian, false, 5);
+    art.spike(name, [spread * 0.25, -len * 0.55, -0.08], [spread * 0.15, -len, -0.18], 0.028, 0.008, violet, true, 4);
+    tendrils.push({ name, phase: i * 1.27, spread });
+  }
+
+  // Полупрозрачный фазовый вихрь вокруг Ока (раскрывается при Фазовом дрейфе)
+  art.joint('driftSwirl', 'body', [0, -0.14, 0]);
+  art.part('driftSwirl', new THREE.TorusGeometry(1.52, 0.12, 6, 30, Math.PI * 1.55),
+    0x9b55ff, [0, 0, 0], [Math.PI / 2, 0, 0], [1, 1, 0.35], 'veil');
+  art.part('driftSwirl', new THREE.TorusGeometry(1.34, 0.05, 5, 28, Math.PI * 1.35),
+    white, [0, 0.04, 0], [Math.PI / 2, 0, 1.8], [1, 1, 0.4], 'veil');
+
   art.joint('aura', 'body');
   lens('aura', 0x9c38f7, [0, 0, 0.06], [1.19, 1.19, 0.78], 'veil');
   arc('aura', 1.04, 0.104, 0.34, -0.93, 2.35, 0xa950ff, 'veil');
@@ -117,34 +152,85 @@ function buildVoidEye(art) {
     const charge = Math.max(0, -pose.attack);
     const recoil = Math.max(0, pose.attack);
     const surge = Math.min(1, pose.pulse);
-    joints.eye.position.z = 0.09 * charge - 0.16 * recoil;
-    joints.pupil.scale.x = 1 - 0.57 * charge + 0.31 * recoil;
-    joints.inscription.rotation.z = -t * 0.66;
+    const drift = Math.max(0, pose.jump || 0);
+    const repelCharge = Math.max(0, -(pose.jump || 0));
+    const spinBoost = 1 + drift * 2.4 + charge * 1.9 + repelCharge * 2.2;
+
+    // Вибрация корпуса на пике зарядки луча или Импульса отторжения
+    const jitter = (charge > 0.55 || repelCharge > 0.2)
+      ? Math.sin(t * 62) * 0.035 * Math.max(charge, repelCharge) : 0;
+    joints.eye.position.set(jitter, 0, 0.11 * charge - 0.18 * recoil);
+    joints.pupil.scale.set(
+      1 - 0.58 * charge - 0.35 * repelCharge + 0.34 * recoil,
+      1 - 0.12 * charge + 0.24 * recoil,
+      1
+    );
+
+    // Вспыхивающее ядро зрачка
+    const flashAmount = Math.max(0, charge - 0.45) * 1.4 + repelCharge * 1.25 + recoil * 1.35;
+    joints.coreFlash.visible = flashAmount > 0.08;
+    if (joints.coreFlash.visible) {
+      joints.coreFlash.scale.setScalar(0.55 + flashAmount * 0.95 + Math.sin(t * 48) * 0.08);
+    }
+
+    // Гироскопическое вращение внешнего рунического кольца и экваториальной орбитали
+    joints.inscription.rotation.z = -t * (0.72 * spinBoost);
     joints.inscription.position.z = 0.09 * charge - 0.16 * recoil;
-    joints.aura.scale.setScalar(1 + 0.13 * Math.sin(t * 3.7) + 0.25 * surge);
-    joints.axisNear.rotation.set(0.24 + 0.14 * Math.sin(t * 0.73), -0.23, t * 0.8);
-    joints.axisFar.rotation.set(-0.45, 0.22 + 0.16 * Math.sin(t * 0.9), -t * 0.53);
-    joints.discharges.rotation.z = t * 2.7;
-    joints.discharges.visible = charge + surge > 0.32 || Math.sin(t * 4.4) > 0.8;
-    joints.discharges.scale.setScalar(0.96 + 0.2 * surge + 0.05 * Math.sin(t * 51));
+    joints.brow.rotation.z = t * (0.28 + drift * 0.9 + charge * 0.6);
+    joints.gyroRing.rotation.set(
+      0.28 * (1 - charge * 0.7) + 0.16 * Math.sin(t * 1.15),
+      t * (1.25 * spinBoost),
+      -0.22 + 0.12 * Math.cos(t * 0.9) + drift * 0.35
+    );
+    joints.gyroRing.scale.setScalar(1 - 0.14 * repelCharge + 0.22 * recoil + 0.08 * drift);
+
+    // Струящиеся пустотные щупальца снизу
+    for (const { name, phase, spread } of tendrils) {
+      joints[name].rotation.set(
+        0.18 + drift * 0.62 + 0.18 * Math.sin(t * 3.1 + phase) - 0.28 * recoil,
+        0,
+        spread * 0.45 + 0.2 * Math.cos(t * 2.4 + phase)
+      );
+    }
+
+    // Полупрозрачный фазовый вихрь при Фазовом дрейфе
+    joints.driftSwirl.visible = drift > 0.05;
+    if (joints.driftSwirl.visible) {
+      joints.driftSwirl.rotation.set(0.18 * drift, t * 7.8, -0.14 * drift);
+      joints.driftSwirl.scale.setScalar(0.78 + drift * 0.48);
+    }
+
+    joints.aura.scale.setScalar(1 + 0.13 * Math.sin(t * 3.7) + 0.28 * surge + 0.16 * drift);
+    joints.axisNear.rotation.set(0.24 + 0.14 * Math.sin(t * 0.73), -0.23, t * 0.85 * spinBoost);
+    joints.axisFar.rotation.set(-0.45, 0.22 + 0.16 * Math.sin(t * 0.9), -t * 0.58 * spinBoost);
+    joints.discharges.rotation.z = t * (3.1 + charge * 4.5 + repelCharge * 5.0);
+    joints.discharges.visible = charge + surge + repelCharge > 0.26 || drift > 0.3 || Math.sin(t * 5.2) > 0.74;
+    joints.discharges.scale.setScalar(0.96 + 0.26 * surge + 0.24 * repelCharge + 0.07 * Math.sin(t * 54));
+
     for (const { a, pivot, shard, chain, reach } of fragments) {
       joints[pivot].rotation.z = a;
-      joints[shard].position.x = reach + 0.09 * Math.sin(t * 2.1 + a) - 0.24 * charge + 0.37 * recoil;
+      joints[shard].position.x = reach + 0.09 * Math.sin(t * 2.1 + a) - 0.26 * charge - 0.34 * repelCharge + 0.44 * recoil;
       joints[shard].rotation.set(0.22 * Math.sin(t * 2.6 + a), 0.32 * Math.cos(t * 2.1 + a), 0.18 * Math.sin(t * 1.5 + a));
-      joints[chain].rotation.set(0.42 * Math.cos(t * 3.3 + a), 0.16, -0.08 + 0.26 * Math.sin(t * 3.3 + a));
+      joints[chain].rotation.set(0.42 * Math.cos(t * 3.3 + a) + drift * 0.45, 0.16, -0.08 + 0.26 * Math.sin(t * 3.3 + a));
     }
   };
 }
 
-const VOID_EYE_TRACK = 0.62;
-const VOID_EYE_LOCK = 0.95;
-const VOID_EYE_FLASH = 0.24;
+const VOID_EYE_TRACK = 0.68;
+const VOID_EYE_LOCK = 0.78;
+const VOID_EYE_FLASH = 0.3;
+const VOID_EYE_DRIFT_DUR = 0.62;
 const VOID_EYE_RANGE = 21;
 const VOID_EYE_WIDTH = 1.45;
-const VOID_EYE_REPEL_RADIUS = 3.1;
+const VOID_EYE_VORTEX_RADIUS = 2.15;
+const VOID_EYE_REPEL_RADIUS = 3.6;
 const VOID_EYE_REPEL_TELL = 0.56;
-const VOID_EYE_HOVER = 1.36;
-const VOID_EYE_REPEL = { shove: 8.5, vertical: 2 };
+const VOID_EYE_HOVER = 1.48;
+function getVoidEyeHover(enemy) {
+  const scale = (typeof getMobModelScale === 'function' ? getMobModelScale('void', 'r') : 0.63) * (enemy?.eliteScale || 1);
+  return Math.max(VOID_EYE_HOVER, 1.85 * scale + 0.38);
+}
+const VOID_EYE_REPEL = { shove: 10.5, vertical: 2.3 };
 
 const VOID_EYE = {
   hp: 24,
@@ -152,19 +238,33 @@ const VOID_EYE = {
   radius: 0.6,
   flying: true,
 
+  spawnOffsetY(enemy) {
+    return getVoidEyeHover(enemy);
+  },
   init(enemy) {
     const phase = (enemy.aggroSlot || 0) * 2.399963;
     enemy.anchorY = enemy.targetY;
     enemy.eye = {
       phase: 'drift', timer: 0, time: phase, target: null,
-      rayCd: 0.9 + (Math.sin(phase) + 1) * 0.65, repelCd: 0, driftCd: 2.4,
-      orbit: Math.sin(phase) < 0 ? -1 : 1, blockedCd: 0
+      rayCd: 1.0 + (Math.sin(phase) + 1) * 0.6, repelCd: 0,
+      driftCd: 2.2 + (Math.cos(phase) + 1) * 0.7,
+      orbit: Math.sin(phase) < 0 ? -1 : 1, blockedCd: 0,
+      aimX: enemy.x, aimY: enemy.targetY, aimZ: enemy.z,
+      sparkAccum: 0, driftVx: 0, driftVz: 0
     };
-    enemy.targetY += VOID_EYE_HOVER;
+    enemy.targetY += getVoidEyeHover(enemy);
   },
 
   move(enemy, target, dt, motion) {
     const eye = enemy.eye;
+    if (eye.phase === 'phaseDrift') {
+      motion.navigate = false;
+      const k = Math.sin(Math.min(1, Math.max(0, 1 - eye.timer / VOID_EYE_DRIFT_DUR)) * Math.PI);
+      const boost = 0.85 + 1.65 * k;
+      motion.vx = eye.driftVx * boost;
+      motion.vz = eye.driftVz * boost;
+      return;
+    }
     if (eye.phase !== 'drift') {
       motion.navigate = false;
       motion.vx = motion.vz = 0;
@@ -189,21 +289,26 @@ const VOID_EYE = {
     eye.blockedCd -= dt;
     enemy.attackPose = 0;
     enemy.pulsePose = 0;
+    enemy.jumpPose = 0;
 
     const targetFloor = target.lastGroundY ?? target.y;
     const fixedRay = eye.phase === 'locked' || eye.phase === 'flash';
     if (!fixedRay && eye.phase !== 'repel') {
       const floor = Number.isFinite(groundY) && groundY > state.lavaY + 0.3 ? groundY : targetFloor;
       enemy.anchorY += (floor - enemy.anchorY) * Math.min(1, 4 * dt);
-      const hover = enemy.anchorY + VOID_EYE_HOVER + Math.sin(eye.time * 2.65) * 0.21;
+      const hover = enemy.anchorY + getVoidEyeHover(enemy) + Math.sin(eye.time * 2.5) * 0.22;
       enemy.y += (hover - enemy.y) * Math.min(1, 5 * dt);
       const aim = eye.target || target;
       const yaw = Math.atan2(aim.x - enemy.x, aim.z - enemy.z);
       enemy.facingYaw = eye.phase === 'track'
         ? yaw : (enemy.facingYaw ?? yaw) + angleDiff(yaw, enemy.facingYaw ?? yaw) * Math.min(1, 8 * dt);
-      const pitch = Math.atan2(enemy.y - (aim.y + 0.95), Math.max(1, dist));
-      enemy.pitch = Math.max(-0.24, Math.min(0.24, pitch));
-      enemy.roll = eye.phase === 'drift' ? eye.orbit * 0.08 + Math.sin(eye.time * 2.1) * 0.055 : 0;
+      const pitch = Math.atan2(enemy.y - (aim.y + 0.85), Math.max(1, dist));
+      enemy.pitch = Math.max(-0.34, Math.min(0.34, pitch));
+      if (eye.phase === 'phaseDrift') {
+        enemy.roll = eye.orbit * 0.34;
+      } else {
+        enemy.roll = eye.phase === 'drift' ? eye.orbit * 0.09 + Math.sin(eye.time * 2.1) * 0.055 : 0;
+      }
     }
 
     switch (eye.phase) {
@@ -212,11 +317,11 @@ const VOID_EYE = {
           eye.orbit = -eye.orbit;
           eye.blockedCd = 0.45;
           if (eye.driftCd <= 0 && dist > 4.25 && dist < 14) {
-            eye.driftCd = 4.8;
+            eye.driftCd = 4.6;
             const ux = (target.x - enemy.x) / dist, uz = (target.z - enemy.z) / dist;
             const side = eye.orbit * 2.4;
             const x = enemy.x + ux * 0.8 - uz * side, z = enemy.z + uz * 0.8 + ux * side;
-            if (tryVoidMobBlink(enemy, x, z, VOID_EYE_HOVER)) {
+            if (tryVoidMobBlink(enemy, x, z, getVoidEyeHover(enemy))) {
               enemy.anchorY = enemy.groundY;
               enemy.pulsePose = 1;
               eye.phase = 'recoil';
@@ -226,54 +331,167 @@ const VOID_EYE = {
           }
         }
         if (Math.abs(targetFloor - enemy.anchorY) > 2.25) return;
-        if (dist <= 2.65 && eye.repelCd <= 0) {
+        // Приоритет 1: Импульс отторжения при сближении
+        if (dist <= 3.05 && eye.repelCd <= 0) {
           eye.phase = 'repel';
           eye.timer = VOID_EYE_REPEL_TELL;
+          eye.sparkAccum = 0;
           voidMobWarning(enemy.x, enemy.anchorY, enemy.z, VOID_EYE_REPEL_RADIUS, eye.timer);
+        // Приоритет 2: Фазовый дрейф с кольцом вихря вокруг Ока
+        } else if (dist > 3.6 && dist < 14.5 && eye.driftCd <= 0) {
+          eye.phase = 'phaseDrift';
+          eye.timer = VOID_EYE_DRIFT_DUR;
+          eye.driftCd = 3.8 + Math.random() * 1.2;
+          eye.orbit = Math.random() < 0.5 ? -eye.orbit : eye.orbit;
+          const ux = (target.x - enemy.x) / Math.max(0.1, dist);
+          const uz = (target.z - enemy.z) / Math.max(0.1, dist);
+          const radial = dist > 9.5 ? 0.32 : dist < 5.5 ? -0.38 : 0.05;
+          eye.driftVx = (ux * radial - uz * eye.orbit * 0.96) * VOID_EYE.speed;
+          eye.driftVz = (uz * radial + ux * eye.orbit * 0.96) * VOID_EYE.speed;
+          spawnWaveRingEffect(enemy.x, enemy.y - 0.15, enemy.z, 1.35, 0xb86eff);
+        // Приоритет 3: Прицеливание — луч наведения
         } else if (dist <= VOID_EYE_RANGE - 2 && eye.rayCd <= 0) {
           eye.phase = 'track';
           eye.timer = VOID_EYE_TRACK;
           eye.target = target;
-          showVoidMobBeam(enemy, enemy.facingYaw, VOID_EYE_RANGE, 0.35, 0.08);
+          eye.sparkAccum = 0;
+          eye.aimX = target.x;
+          eye.aimY = targetFloor;
+          eye.aimZ = target.z;
+          showVoidMobAimBeam(enemy, eye.aimX, eye.aimY, eye.aimZ, 0.36, 0.1, false);
         }
         break;
-      case 'track':
-        enemy.attackPose = -0.35 - 0.26 * (1 - Math.max(0, eye.timer) / VOID_EYE_TRACK);
-        enemy.pulsePose = 0.45;
+
+      case 'phaseDrift': {
+        const k = Math.sin(Math.min(1, Math.max(0, 1 - eye.timer / VOID_EYE_DRIFT_DUR)) * Math.PI);
+        enemy.jumpPose = k;
+        enemy.pulsePose = 0.55 * k;
+        eye.sparkAccum += dt * 14;
+        if (eye.sparkAccum >= 1) {
+          eye.sparkAccum -= 1;
+          spawnSparkBurst(enemy.x, enemy.y - 0.1, enemy.z, 2, 'void');
+        }
+        if (blocked || eye.timer <= 0) {
+          eye.phase = 'drift';
+        }
+        break;
+      }
+
+      case 'track': {
+        const prog = 1 - Math.max(0, eye.timer) / VOID_EYE_TRACK;
+        enemy.attackPose = -0.32 - 0.34 * prog;
+        enemy.pulsePose = 0.48 + 0.22 * prog;
+        const aim = eye.target || target;
+        const aimFloor = aim.lastGroundY ?? aim.y;
+        const follow = Math.min(1, 10 * dt);
+        eye.aimX += (aim.x - eye.aimX) * follow;
+        eye.aimY += (aimFloor - eye.aimY) * follow;
+        eye.aimZ += (aim.z - eye.aimZ) * follow;
+        enemy.facingYaw = Math.atan2(eye.aimX - enemy.x, eye.aimZ - enemy.z);
+        enemy.pitch = Math.max(-0.42, Math.min(0.42,
+          Math.atan2(enemy.y - (eye.aimY + 0.25), Math.max(1, Math.hypot(eye.aimX - enemy.x, eye.aimZ - enemy.z)))));
+
+        eye.sparkAccum += dt * 16;
+        if (eye.sparkAccum >= 1) {
+          eye.sparkAccum -= 1;
+          spawnSparkBurst(eye.aimX, eye.aimY + 0.08, eye.aimZ, 3, 'void');
+        }
         if (eye.timer > 0) {
-          showVoidMobBeam(enemy, enemy.facingYaw, VOID_EYE_RANGE, 0.35, 0.08);
+          showVoidMobAimBeam(enemy, eye.aimX, eye.aimY, eye.aimZ, 0.36, 0.09, false);
           break;
         }
-        // Freeze the emitter, its elevation, and the aim; subsequent target changes cannot steer it.
+        // Фиксация точки удара перед выстрелом
         eye.target = null;
         eye.phase = 'locked';
         eye.timer = VOID_EYE_LOCK;
-        showVoidMobBeam(enemy, enemy.facingYaw, VOID_EYE_RANGE, VOID_EYE_WIDTH, eye.timer);
+        eye.sparkAccum = 0;
+        showVoidMobAimBeam(enemy, eye.aimX, eye.aimY, eye.aimZ, 0.56, eye.timer, false);
         break;
-      case 'locked':
-        enemy.attackPose = -1 + 0.39 * Math.max(0, eye.timer) / VOID_EYE_LOCK;
-        enemy.pulsePose = 0.85;
+      }
+
+      case 'locked': {
+        const rem = Math.max(0, eye.timer) / VOID_EYE_LOCK;
+        enemy.attackPose = -1 + 0.34 * rem;
+        enemy.pulsePose = 0.88 + 0.12 * (1 - rem);
+        eye.sparkAccum += dt * 12;
+        if (eye.sparkAccum >= 1) {
+          eye.sparkAccum -= 1;
+          const a = Math.random() * Math.PI * 2;
+          spawnGlobalBolt(
+            enemy.x + Math.cos(a) * 0.85, enemy.y + Math.sin(a * 2) * 0.4, enemy.z + Math.sin(a) * 0.85,
+            enemy.x, enemy.y, enemy.z, 0.08, 4, 0xe8c0ff
+          );
+        }
         if (eye.timer > 0) break;
+
+        // Выстрел мощным пустотным лучом + вихрь разлома в точке попадания!
         eye.phase = 'flash';
         eye.timer = VOID_EYE_FLASH;
         eye.rayCd = 3.1;
         enemy.attackPose = enemy.pulsePose = 1;
-        showVoidMobBeam(enemy, enemy.facingYaw, VOID_EYE_RANGE, VOID_EYE_WIDTH, eye.timer, true);
-        voidMobBeam(enemy, enemy.facingYaw, VOID_EYE_RANGE, VOID_EYE_WIDTH, 32);
+        showVoidMobAimBeam(enemy, eye.aimX, eye.aimY, eye.aimZ, VOID_EYE_WIDTH, eye.timer, true);
+        // Спиральные разряды молний вдоль боевого луча
+        for (let b = 0; b < 3; b++) {
+          const jitter = 0.22;
+          spawnGlobalBolt(
+            enemy.x + (Math.random() - 0.5) * jitter,
+            enemy.y + (Math.random() - 0.5) * jitter,
+            enemy.z + (Math.random() - 0.5) * jitter,
+            eye.aimX + (Math.random() - 0.5) * 0.55,
+            eye.aimY + 0.25,
+            eye.aimZ + (Math.random() - 0.5) * 0.55,
+            0.22, 6, b === 0 ? 0xffffff : 0xc46eff
+          );
+        }
+        const beamDist = Math.max(2, Math.hypot(eye.aimX - enemy.x, eye.aimZ - enemy.z) + 1.2);
+        voidMobBeam(enemy, enemy.facingYaw, Math.min(VOID_EYE_RANGE, beamDist), VOID_EYE_WIDTH, 30);
+        // Вихрь разлома в точке удара
+        voidMobPulse(enemy, eye.aimX, eye.aimY, eye.aimZ, VOID_EYE_VORTEX_RADIUS, 16, { lift: 0.45, vertical: 2.4 });
+        spawnVoidVortex(eye.aimX, eye.aimY, eye.aimZ, VOID_EYE_VORTEX_RADIUS, 0.95);
+        spawnWaveRingEffect(eye.aimX, eye.aimY + 0.08, eye.aimZ, VOID_EYE_VORTEX_RADIUS, 0xc770ff);
+        spawnSparkBurst(eye.aimX, eye.aimY + 0.25, eye.aimZ, 20, 'void');
         spawnSparkBurst(enemy.x, enemy.y, enemy.z, 12, 'void');
         break;
-      case 'repel':
-        enemy.attackPose = -1 + 0.75 * Math.max(0, eye.timer) / VOID_EYE_REPEL_TELL;
-        enemy.pulsePose = 0.72;
+      }
+
+      case 'repel': {
+        const rem = Math.max(0, eye.timer) / VOID_EYE_REPEL_TELL;
+        enemy.attackPose = -1 + 0.72 * rem;
+        enemy.jumpPose = -(1 - rem);
+        enemy.pulsePose = 0.78 + 0.22 * (1 - rem);
+        eye.sparkAccum += dt * 14;
+        if (eye.sparkAccum >= 1) {
+          eye.sparkAccum -= 1;
+          const a = Math.random() * Math.PI * 2;
+          spawnGlobalBolt(
+            enemy.x + Math.cos(a) * 1.1, enemy.y + (Math.random() - 0.5) * 0.6, enemy.z + Math.sin(a) * 1.1,
+            enemy.x, enemy.y, enemy.z, 0.09, 4, 0xf2c8ff
+          );
+        }
         if (eye.timer > 0) break;
-        voidMobPulse(enemy, enemy.x, enemy.anchorY, enemy.z, VOID_EYE_REPEL_RADIUS, 13, VOID_EYE_REPEL);
-        spawnWaveRingEffect(enemy.x, enemy.anchorY, enemy.z, VOID_EYE_REPEL_RADIUS, 0xcd7cff);
-        spawnSparkBurst(enemy.x, enemy.y, enemy.z, 18, 'void');
+
+        // Импульс отторжения: сферическая ударная волна + радиальные молнии + отбрасывание
+        voidMobPulse(enemy, enemy.x, enemy.anchorY, enemy.z, VOID_EYE_REPEL_RADIUS, 14, VOID_EYE_REPEL);
+        spawnVoidShockSphere(enemy.x, enemy.y, enemy.z, VOID_EYE_REPEL_RADIUS, 0.44);
+        spawnWaveRingEffect(enemy.x, enemy.anchorY + 0.06, enemy.z, VOID_EYE_REPEL_RADIUS, 0xd888ff);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + eye.time * 0.5;
+          spawnGlobalBolt(
+            enemy.x, enemy.y, enemy.z,
+            enemy.x + Math.cos(a) * VOID_EYE_REPEL_RADIUS * 0.95,
+            enemy.y + Math.sin(i * 1.7) * 0.55,
+            enemy.z + Math.sin(a) * VOID_EYE_REPEL_RADIUS * 0.95,
+            0.18, 5, i % 2 ? 0xffffff : 0xc068ff
+          );
+        }
+        spawnSparkBurst(enemy.x, enemy.y, enemy.z, 28, 'void');
         eye.repelCd = 4.1;
         eye.rayCd = Math.max(0.7, eye.rayCd);
         eye.phase = 'recoil';
         eye.timer = VOID_EYE_FLASH;
         break;
+      }
+
       case 'flash':
       case 'recoil':
         enemy.attackPose = enemy.pulsePose = Math.max(0, eye.timer) / VOID_EYE_FLASH;
@@ -285,12 +503,12 @@ const VOID_EYE = {
   die(enemy) {
     const { x, y, z } = enemy;
     const offset = enemy.eye.time;
-    // The broken orbit discharges into the core; the core ruptures into a wider violet wave.
     for (let i = 0; i < 5; i++) {
       const a = offset + i * Math.PI * 0.4;
       spawnGlobalBolt(x + 0.93 * Math.cos(a), y + 0.52 * Math.sin(a * 2), z + 0.93 * Math.sin(a),
         x, y, z, 0.11, 5, i % 2 ? 0xe6bdff : 0xa65bff);
     }
+    spawnVoidShockSphere(x, y, z, 2.4, 0.36);
     spawnVoidLandingRing(x, y - 0.23, z);
     spawnWaveRingEffect(x, y - 0.3, z, 2.7, 0xb96aff);
     spawnSparkBurst(x, y, z, 35, 'void');

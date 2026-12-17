@@ -110,6 +110,9 @@ const VOID_MOTH = {
   radius: 0.46,
   flying: true,
 
+  spawnOffsetY() {
+    return VOID_MOTH_HOVER;
+  },
   init(enemy) {
     // Shared cadence, staggered by spawn order: coherent arcs without a neighbor scan.
     const seed = (enemy.aggroSlot * 0.61803398875 % 1) * Math.PI * 2;

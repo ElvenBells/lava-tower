@@ -1,5 +1,16 @@
-// Геометрия мобов из mobs.jpeg: отдельный силуэт на роль и башню.
-const MOB_MODEL_SCALE = { s: 0.45, r: 0.55, l: 0.7, t: 0.6 };
+// Откалиброванные масштабы моделей мобов по башням (враги x1.7, Мерзлявка и Теневой Мотылёк x3.0; герой 1.78 м).
+const TOWER_MOB_MODEL_SCALE = {
+  ash: { s: 0.34, r: 0.87, l: 0.88, t: 0.60 },
+  ice: { s: 0.15, r: 0.92, l: 0.73, t: 1.17 },
+  void: { s: 0.15, r: 0.63, l: 0.90, t: 1.17 }
+};
+const MOB_MODEL_SCALE = { s: 0.34, r: 0.87, l: 0.88, t: 1.17 };
+
+function getMobModelScale(towerId, type) {
+  const tower = TOWER_MOB_MODEL_SCALE[towerId];
+  if (tower && tower[type] !== undefined) return tower[type];
+  return MOB_MODEL_SCALE[type] ?? 0.5;
+}
 const MOB_ART = { ash: buildAshMob, ice: buildIceMob, void: buildVoidMob };
 
 function buildEnemyPrototype(towerId, type) {
@@ -133,9 +144,10 @@ function createSwarmMaterial(towerId) {
 function createSwarmInstance(geo, towerId) {
   const material = createSwarmMaterial(towerId);
   const mesh = new THREE.Mesh(geo, material);
-  mesh.scale.setScalar(MOB_MODEL_SCALE.s);
+  const rootScale = getMobModelScale(towerId, 's');
+  mesh.scale.setScalar(rootScale);
   mesh.userData = {
-    towerId, rootScale: MOB_MODEL_SCALE.s, tintMats: [createTintEntry(material)], lodObjs: []
+    towerId, rootScale, tintMats: [createTintEntry(material)], lodObjs: []
   };
   return mesh;
 }
@@ -143,6 +155,32 @@ function createSwarmInstance(geo, towerId) {
 const MOB_IDLE_POSE = { time: 0, stride: 0, attack: 0, jump: 0, pulse: 0 };
 const MOB_SHIELD_GEOMETRY = new THREE.IcosahedronGeometry(1.65, 1);
 const MOB_SHIELD_COLOR = { ash: 0xffa859, ice: 0x82e9ff, void: 0xcf7cff };
+// Положение и форма щита в локальных координатах каждого стрелка (по Box3 модели).
+const MOB_SHIELD_FIT = {
+  ash: { y: 0.06, sx: 0.78, sy: 0.82, sz: 0.78 },
+  ice: { y: 1.60, sx: 0.86, sy: 1.04, sz: 0.78 },
+  void: { y: -0.14, sx: 1.12, sy: 1.08, sz: 0.96 }
+};
+// Верхняя граница модели в локальных координатах (для маркеров элит и хранителей печати).
+const MOB_RAW_TOP_Y = {
+  ash: { s: 1.37, r: 1.32, l: 1.77, t: 2.64 },
+  ice: { s: 1.60, r: 3.22, l: 1.14, t: 3.04 },
+  void: { s: 1.25, r: 1.55, l: 2.04, t: 3.20 }
+};
+
+function getEnemyVisualTopY(enemy) {
+  const towerId = enemy.towerId || enemy.mesh?.userData?.towerId || (typeof state !== 'undefined' && state.towerId) || 'ash';
+  const eliteScale = enemy.eliteScale || 1;
+  const baseScale = enemy.mesh?.userData?.rootScale ?? getMobModelScale(towerId, enemy.type);
+  const rawTop = MOB_RAW_TOP_Y[towerId]?.[enemy.type];
+  if (rawTop !== undefined) {
+    const baseY = enemy.mesh ? enemy.mesh.position.y
+      : enemy.y + (enemy.type === 's' && towerId === 'ash' ? baseScale * 1.02 * (enemy.scaleY || 1) * eliteScale : 0);
+    return baseY + rawTop * baseScale * eliteScale;
+  }
+  const radius = ENEMY_TYPES[enemy.type]?.radius || 1.0;
+  return enemy.y + radius * 2 * eliteScale;
+}
 const mobVeilMaterial = new THREE.MeshStandardMaterial({
   vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false,
   side: THREE.DoubleSide, roughness: 0.34, emissive: 0x2a075a, emissiveIntensity: 0.6
@@ -167,7 +205,7 @@ function createEnemyInstance({ towerId, type, animate, meshes }) {
     if (node.glow) object.add(new THREE.Mesh(node.glow, glow));
     if (node.veil) object.add(new THREE.Mesh(node.veil, mobVeilMaterial));
   }
-  const rootScale = MOB_MODEL_SCALE[type];
+  const rootScale = getMobModelScale(towerId, type);
   root.scale.setScalar(rootScale);
   root.userData = {
     towerId, rootScale, joints, animate, glow,
@@ -179,7 +217,9 @@ function createEnemyInstance({ towerId, type, animate, meshes }) {
       opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending
     });
     const shield = new THREE.Mesh(MOB_SHIELD_GEOMETRY, material);
-    shield.scale.set(0.8, 1.02, 0.8);
+    const fit = MOB_SHIELD_FIT[towerId] || { y: 0, sx: 0.8, sy: 1.02, sz: 0.8 };
+    shield.position.y = fit.y;
+    shield.scale.set(fit.sx, fit.sy, fit.sz);
     shield.visible = false;
     root.add(shield);
     root.userData.shield = shield;

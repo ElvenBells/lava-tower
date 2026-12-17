@@ -36,6 +36,7 @@ scene.add(combatDeployablesGroup);
 function clearCombatDeployables() {
   combatDeployablesGroup.clear();
   clearAshMobEffects();
+  clearIceMobEffects();
   clearVoidMobEffects();
   if (!state) return;
   if (state.magmaTotems) state.magmaTotems.length = 0;
@@ -1236,6 +1237,7 @@ function spawnEnemy(type, x, z, hpScale, bossKind) {
 
   const baseStats = ENEMY_TYPES[type];
   const profile = state.towerId === 'ash' ? ASH_MOBS[type]
+    : state.towerId === 'ice' ? ICE_MOBS[type]
     : state.towerId === 'void' ? VOID_MOBS[type] : null;
   const health = (profile?.hp ?? baseStats.hp) * hpScale;
 
@@ -1310,10 +1312,13 @@ function spawnEnemy(type, x, z, hpScale, bossKind) {
     state.activeBossCount = (state.activeBossCount || 0) + 1;
     enemy.bkind = bossKind || 'golem';
     enemy.hp = enemy.maxHp = Math.round(bossCfg.hp * hpScale);
-    enemy.radius = bossCfg.radius;
+    const bossTowerId = enemy.towerId || state.towerId || 'ash';
+    enemy.bossScale = typeof getBossModelScale === 'function'
+      ? getBossModelScale(bossTowerId, enemy.bkind)
+      : bossCfg.scale;
+    enemy.radius = Number((bossCfg.radius * (enemy.bossScale / bossCfg.scale)).toFixed(2));
     enemy.contactDamage = bossCfg.contactDamage;
     enemy.xpReward = bossCfg.xp;
-    enemy.bossScale = bossCfg.scale;
     enemy.bossSpeed = bossCfg.speed;
     enemy.bossSpeedMul = 1;
     enemy.isMoving = 0;
@@ -1351,7 +1356,16 @@ function spawnEnemy(type, x, z, hpScale, bossKind) {
     targetY = state.player.lastGroundY;
     if (enemy.bkind === 'womb') {
       enemy.wombFloorY = state.player.lastGroundY;
-      enemy.baseY = state.player.lastGroundY + (state.towerId === 'ice' ? 2.4 : 3.2);
+      if (bossTowerId === 'ice') {
+        // Снежная Пряха — наземная паучья химера: лапы (rawY = -1.93) стоят прямо на полу.
+        enemy.baseY = state.player.lastGroundY + enemy.bossScale * 1.93;
+      } else if (bossTowerId === 'void') {
+        // Пожиратель Фаз — червь-сороконожка, выходящий из-под пола: нижняя часть скрыта в разломе.
+        enemy.baseY = state.player.lastGroundY + enemy.bossScale * 1.35;
+      } else {
+        // Кристальная Матка — парящий босс: запас под снижение в уязвимой фазе.
+        enemy.baseY = state.player.lastGroundY + Math.max(2.6, enemy.bossScale * 3.12 + 1.65 + 0.22 + 0.3);
+      }
       targetY = enemy.baseY;
     }
   }
@@ -1422,6 +1436,10 @@ function promoteToElite(enemy, floorIndex, forceElite, silentToast) {
 
   enemy.eliteType = chosenKey;
   enemy.eliteScale = ELITE_SCALE_BY_TYPE[enemy.type] || 1.3;
+  if (enemy.mobProfile?.spawnOffsetY) {
+    const baseFloorY = enemy.groundY ?? enemy.anchorY ?? (enemy.targetY - enemy.mobProfile.spawnOffsetY({ eliteScale: 1 }));
+    enemy.targetY = baseFloorY + enemy.mobProfile.spawnOffsetY(enemy);
+  }
   enemy.hp *= mod.hpMultiplier;
   enemy.maxHp = enemy.hp;
   enemy.speedVariation *= mod.speedMultiplier;
@@ -1582,11 +1600,8 @@ function killEnemy(enemyIndex) {
   const baseStats = ENEMY_TYPES[enemy.type];
   playSound('pickup');
   if (enemy.voidBeamRay || enemy.voidBeamFloor) clearVoidMobAim(enemy);
+  if (enemy.iceLaneEffect) clearIceMobAim(enemy);
   if (!enemy.isRising) enemy.mobProfile?.die?.(enemy);
-
-  if (enemy.type === 's' && state.towerId === 'ice') {
-    spawnSparkBurst(enemy.x, enemy.y + 0.4, enemy.z, 12, 'land');
-  }
   if (enemy.burnTimer > 0 && state.itemsOwned.crys && typeof spawnSmeltCrystalBurst === 'function') {
     spawnSmeltCrystalBurst(enemy.x, enemy.y, enemy.z);
   }

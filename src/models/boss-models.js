@@ -765,7 +765,7 @@ function createVoidArchitectInstance() {
    const armL = joint(torso, -0.61, 1.38, 0);
    const legR = joint(hips, 0.27, 0, 0);
    const legL = joint(hips, -0.27, 0, 0);
-   const stairVortex = joint(root, 0, 0, 0);
+   const stairVortex = joint(root, 0, 0.3, 0);
    const steps = batch(stairVortex);
    const skirt = batch(hips);
    const coat = batch(torso);
@@ -1147,11 +1147,13 @@ function createAshWombInstance() {
   shardIM.frustumCulled = false;
   shell.add(shardIM);
 
-  const shield = new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 18), shieldMat);
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(3.15, 24, 18).scale(1.04, 0.98, 0.88), shieldMat);
+  shield.position.y = 0.02;
   shield.renderOrder = 5;
   root.add(shield);
 
-  const shieldWire = new THREE.Mesh(new THREE.IcosahedronGeometry(2.6, 1), shieldWireMat);
+  const shieldWire = new THREE.Mesh(new THREE.IcosahedronGeometry(3.15, 1).scale(1.04, 0.98, 0.88), shieldWireMat);
+  shieldWire.position.y = 0.02;
   shieldWire.renderOrder = 6;
   root.add(shieldWire);
 
@@ -1643,8 +1645,8 @@ function createIceWeaverInstance() {
     depthWrite: false,
     side: THREE.DoubleSide
   });
-  const webBackdrop = new THREE.Mesh(new THREE.CircleGeometry(3.1, 24), webPlaneMat);
-  webBackdrop.position.set(0, 0.1, -1.89);
+  const webBackdrop = new THREE.Mesh(new THREE.CircleGeometry(2.85, 24), webPlaneMat);
+  webBackdrop.position.set(0, 0.95, -1.89);
   root.add(webBackdrop);
 
   const shieldMat = new THREE.MeshBasicMaterial({
@@ -1656,8 +1658,8 @@ function createIceWeaverInstance() {
     depthWrite: false,
     side: THREE.DoubleSide
   });
-  const shield = new THREE.Mesh(new THREE.SphereGeometry(2.65, 20, 16).scale(1, 0.74, 1), shieldMat);
-  shield.position.y = -0.21;
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(2.65, 20, 16).scale(1.12, 1.05, 1.04), shieldMat);
+  shield.position.y = 0.78;
   shield.renderOrder = 5;
   root.add(shield);
 
@@ -2110,9 +2112,11 @@ function createIceWeaverInstance() {
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const arc = [];
+      const zCurve = (i - 1) * 0.55;
       for (let j = 0; j <= 9; j++) {
-        const a = -1.15 + i * 0.85 + j * 0.076;
-        arc.push([side * Math.cos(a) * 2.86, Math.sin(a) * 3.08, -0.58,
+        const a = -1.05 + i * 0.82 + j * 0.076;
+        const zOff = zCurve * Math.cos(a);
+        arc.push([side * Math.cos(a) * 2.98, 0.90 + Math.sin(a) * 2.35, zOff,
           0.063 * Math.sin(j * Math.PI / 9)]);
       }
       sweep(barrier, violet, arc, 4);
@@ -2120,8 +2124,8 @@ function createIceWeaverInstance() {
   }
   for (let i = 0; i < 24; i++) {
     const a = i * TWO_PI / 24;
-    part(fragments, streak, violet, 2.82 * Math.cos(a), 1.57 * Math.sin(3 * a),
-      2.82 * Math.sin(a), 0.23 + i % 4 * 0.095, 0.024, 0.046);
+    part(fragments, streak, violet, 3.12 * Math.cos(a), 0.90 + 2.05 * Math.sin(3 * a),
+      3.12 * Math.sin(a), 0.23 + i % 4 * 0.095, 0.024, 0.046);
   }
   const shieldMat = new THREE.MeshBasicMaterial({
     vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false
@@ -2915,7 +2919,7 @@ function createIceBlizzardInstance() {
       const a = t * (8.1 + 0.39 * j) + j * 2.4;
       const wave = Math.sin(t * Math.PI);
       const width = j < 3 ? 0.52 : 0.11;
-      const y = (0.03 + t * (0.68 + 0.055 * (j % 4))) * KOLOSS_COLUMN_HEIGHT + width * u * wave;
+      const y = (t * (0.71 + 0.055 * (j % 4))) * KOLOSS_COLUMN_HEIGHT + width * u * wave;
       const r = 0.51 + 0.87 * (1 - t) ** 3 + t * 0.42 + j * 0.068 + 0.095 * Math.sin(a * 1.8 + j) - 0.45 * u * u * wave;
       position.setXYZ(i, Math.sin(a) * r + t * 0.18, y, Math.cos(a) * r);
       uv.setXY(i, u + 0.5, t * 3);

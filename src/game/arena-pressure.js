@@ -6,8 +6,10 @@ function makeArenaPressure(floor) {
 function setEnemySpawnSurface(enemy, y) {
   enemy.groundY = y;
   if (enemy.type === 'r') enemy.anchorY = y;
+  if (enemy.voidJelly) enemy.voidJelly.floorY = y;
+  const offsetY = enemy.mobProfile?.spawnOffsetY ? enemy.mobProfile.spawnOffsetY(enemy) : (enemy.hoverHeight || 0);
   enemy.startY = y - 2.6;
-  enemy.targetY = y + (enemy.hoverHeight || 0);
+  enemy.targetY = y + offsetY;
   enemy.y = enemy.startY;
 }
 

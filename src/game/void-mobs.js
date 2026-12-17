@@ -60,6 +60,8 @@ function tryVoidMobBlink(enemy, x, z, height) {
 
 const voidWarningGeo = new THREE.RingGeometry(0.88, 1, 36).rotateX(-Math.PI / 2);
 const voidBeamGeo = new THREE.BoxGeometry(1, 1, 1);
+const voidShockSphereGeo = new THREE.SphereGeometry(1, 20, 14);
+const voidVortexRingGeo = new THREE.TorusGeometry(1, 0.12, 6, 24).rotateX(Math.PI / 2);
 const voidMobEffects = [];
 const voidEffectSpare = [];
 
@@ -80,13 +82,15 @@ function placeVoidMobEffect(geometry, x, y, z, sx, sy, sz, angle, color, opacity
   mesh.geometry = geometry;
   mesh.position.set(x, y, z);
   mesh.scale.set(sx, sy, sz);
-  mesh.rotation.y = angle;
+  mesh.rotation.set(0, angle, 0);
   mesh.material.color.setHex(color);
   mesh.material.opacity = opacity;
   mesh.visible = true;
   effect.life = duration;
+  effect.maxLife = duration;
   effect.opacity = opacity;
   effect.owner = owner;
+  effect.anim = null;
   if (!reuse) voidMobEffects.push(effect);
   return effect;
 }
@@ -114,8 +118,71 @@ function showVoidMobBeam(enemy, yaw, length, width, duration, charged = false) {
     duration, enemy, enemy.voidBeamRay);
 }
 
+function showVoidMobAimBeam(enemy, aimX, aimY, aimZ, width, duration, charged = false) {
+  const sx = enemy.x, sy = enemy.y + 0.08, sz = enemy.z;
+  const dx = aimX - sx, dy = aimY - sy, dz = aimZ - sz;
+  const dist = Math.max(0.25, Math.hypot(dx, dy, dz));
+  const mx = (sx + aimX) * 0.5, my = (sy + aimY) * 0.5, mz = (sz + aimZ) * 0.5;
+  const outerW = charged ? width * 0.62 : Math.max(0.06, width * 0.24);
+  const coreW = charged ? width * 0.24 : 0.032;
+
+  const outer = placeVoidMobEffect(voidBeamGeo, mx, my, mz, outerW, outerW, dist, 0,
+    charged ? 0xb455ff : 0xa952f5, charged ? 0.82 : 0.58, duration, enemy, enemy.voidBeamRay);
+  if (outer) {
+    outer.mesh.lookAt(aimX, aimY, aimZ);
+    enemy.voidBeamRay = outer;
+  }
+
+  const core = placeVoidMobEffect(voidBeamGeo, mx, my, mz, coreW, coreW, dist, 0,
+    charged ? 0xfff0ff : 0xf0c8ff, charged ? 0.98 : 0.9, duration, enemy, enemy.voidBeamCore);
+  if (core) {
+    core.mesh.lookAt(aimX, aimY, aimZ);
+    enemy.voidBeamCore = core;
+  }
+
+  const spotR = charged ? width * 0.95 : Math.max(0.32, width * 0.5);
+  const spot = placeVoidMobEffect(voidWarningGeo, aimX, aimY + 0.07, aimZ, spotR, 1, spotR, 0,
+    charged ? 0xf2c6ff : 0xc972ff, charged ? 0.92 : 0.78, duration, enemy, enemy.voidBeamFloor);
+  if (spot) {
+    enemy.voidBeamFloor = spot;
+  }
+}
+
+function spawnVoidVortex(x, y, z, radius, duration = 0.9) {
+  for (let i = 0; i < 4; i++) {
+    const k = i / 3;
+    const baseR = radius * (0.34 + k * 0.68);
+    const startY = y + 0.14 + k * 0.55;
+    const eff = placeVoidMobEffect(voidVortexRingGeo, x, startY, z, baseR, 0.85, baseR,
+      i * 1.15, i % 2 === 0 ? 0xc068ff : 0xebbcff, 0.86 - k * 0.14, duration);
+    if (eff) {
+      eff.anim = {
+        kind: 'vortex',
+        baseY: startY,
+        rise: 1.55 + k * 1.15,
+        baseR,
+        spin: (i % 2 === 0 ? 1 : -1) * (5.2 + i * 1.4),
+        tilt: 0.16 + k * 0.08
+      };
+    }
+  }
+}
+
+function spawnVoidShockSphere(x, y, z, maxRadius, duration = 0.42) {
+  const sphere = placeVoidMobEffect(voidShockSphereGeo, x, y, z, 0.35, 0.35, 0.35, 0,
+    0xa84aff, 0.44, duration);
+  if (sphere) {
+    sphere.anim = { kind: 'shockSphere', startR: 0.35, endR: maxRadius };
+  }
+  const rim = placeVoidMobEffect(voidVortexRingGeo, x, y, z, 0.45, 0.55, 0.45, 0,
+    0xf2c8ff, 0.92, duration);
+  if (rim) {
+    rim.anim = { kind: 'shockRim', startR: 0.45, endR: maxRadius * 1.04 };
+  }
+}
+
 function clearVoidMobAim(enemy) {
-  for (const effect of [enemy.voidBeamFloor, enemy.voidBeamRay]) {
+  for (const effect of [enemy.voidBeamFloor, enemy.voidBeamRay, enemy.voidBeamCore]) {
     if (effect?.owner === enemy) {
       effect.mesh.visible = false;
       effect.life = 0;
@@ -171,7 +238,32 @@ function updateVoidMobEffects(dt) {
       voidMobEffects[i] = voidMobEffects[voidMobEffects.length - 1];
       voidMobEffects.pop();
     } else {
-      effect.mesh.material.opacity = effect.opacity * Math.min(1, effect.life * 13);
+      const p = effect.maxLife > 0 ? 1 - Math.max(0, effect.life / effect.maxLife) : 0;
+      if (effect.anim) {
+        const a = effect.anim;
+        if (a.kind === 'vortex') {
+          const ease = 1 - Math.pow(1 - p, 2);
+          const s = a.baseR * (0.85 + ease * 0.72);
+          effect.mesh.position.y = a.baseY + ease * a.rise;
+          effect.mesh.scale.set(s, 0.8 + p * 0.5, s);
+          effect.mesh.rotation.y += a.spin * dt;
+          effect.mesh.rotation.x = Math.sin(p * Math.PI * 3) * a.tilt;
+          effect.mesh.rotation.z = Math.cos(p * Math.PI * 3) * a.tilt;
+          effect.mesh.material.opacity = effect.opacity * (1 - p);
+        } else if (a.kind === 'shockSphere' || a.kind === 'shockRim') {
+          const ease = 1 - Math.pow(1 - p, 3);
+          const r = a.startR + (a.endR - a.startR) * ease;
+          if (a.kind === 'shockSphere') {
+            effect.mesh.scale.setScalar(r);
+          } else {
+            effect.mesh.scale.set(r, 0.45 + (1 - p) * 0.5, r);
+            effect.mesh.rotation.y += 4.5 * dt;
+          }
+          effect.mesh.material.opacity = effect.opacity * (1 - p * p);
+        }
+      } else {
+        effect.mesh.material.opacity = effect.opacity * Math.min(1, effect.life * 13);
+      }
     }
   }
 }

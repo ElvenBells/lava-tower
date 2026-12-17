@@ -7,6 +7,7 @@
    ========================================================================== */
 
 const playerMesh = new THREE.Group();
+playerMesh.scale.setScalar(typeof PLAYER_MODEL_SCALE === 'number' ? PLAYER_MODEL_SCALE : 0.91);
 scene.add(playerMesh);
 
 /* ---------- 0. Детализированная 3D-модель героя, плаща, мини-оружия, томов и реликвий ---------- */
@@ -17,19 +18,32 @@ const heroRig = (function buildCoalbearerHero() {
   const L = (color, opts) =>
     new T.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2, ...opts });
 
-  const cu = L(0x4f7a69, { roughness: 0.5, metalness: 0.3 });
-  const cuD = L(0x35574b, { roughness: 0.5, metalness: 0.35 });
-  const cloakMat = L(0x231f28, { roughness: 0.88, metalness: 0.08, side: T.DoubleSide });
-  const cloakTrimMat = L(0x3b3242, { roughness: 0.75, metalness: 0.18, side: T.DoubleSide });
-  const lea = L(0x5a371e, { roughness: 0.9, metalness: 0 });
-  const leaD = L(0x2f1c11, { roughness: 0.95, metalness: 0 });
-  const st = L(0xaab0b8, { roughness: 0.32, metalness: 0.65 });
-  const stD = L(0x3a3e47, { roughness: 0.38, metalness: 0.58 });
-  const brassMat = L(0xd8a848, {
-    emissive: 0x583800,
-    emissiveIntensity: 0.45,
-    roughness: 0.28,
-    metalness: 0.78
+  // Палитра базового героя «Искатель» по концепт-арту: стёганый шалфейно-стальной гамбезон,
+  // графитово-синий походный плащ и капюшон, потёртая сталь и тёплая походная кожа
+  const cu = L(0x5e747c, { roughness: 0.82, metalness: 0.08 });
+  const cuD = L(0x3b4d55, { roughness: 0.84, metalness: 0.1 });
+  const pantsMat = L(0x3d464f, { roughness: 0.88, metalness: 0.05 });
+  const cloakMat = L(0x242c38, { roughness: 0.9, metalness: 0.06, side: T.DoubleSide });
+  const cloakTrimMat = L(0x323b48, { roughness: 0.85, metalness: 0.1, side: T.DoubleSide });
+  const scarfMat = L(0x2b3442, { roughness: 0.9, metalness: 0.05 });
+  const lea = L(0x6b442a, { roughness: 0.86, metalness: 0.04 });
+  const leaD = L(0x3a2416, { roughness: 0.92, metalness: 0.02 });
+  const st = L(0x7c8690, { roughness: 0.34, metalness: 0.72 });
+  const stLight = L(0xa8b2bc, { roughness: 0.26, metalness: 0.8 });
+  const stD = L(0x464f59, { roughness: 0.4, metalness: 0.64 });
+  const brassMat = L(0xc89a4e, {
+    emissive: 0x4a3006,
+    emissiveIntensity: 0.38,
+    roughness: 0.3,
+    metalness: 0.8
+  });
+  const relicCoreMat = L(0xd8fbff, {
+    emissive: 0x5aeaff,
+    emissiveIntensity: 2.2,
+    roughness: 0.12,
+    metalness: 0.25,
+    transparent: true,
+    opacity: 0.92
   });
 
   // Материалы лавовой корки и раскалённого ядра (для Угольного сапога, Лавового сердца и мини-Огненного шара)
@@ -310,22 +324,46 @@ const heroRig = (function buildCoalbearerHero() {
   const coalBootMods = [];
   const iceSoleMods = [];
 
-  // Ноги с тазобедренным ('h') и коленным ('k') суставами, базовыми сапогами и слотами сапог-реликвий
+  // Ноги Искателя: походные штаны с ремнями, гранёные стальные наколенники, высокие сапоги с обмотками
   const legs = [1, -1].map((s) => {
-    const h = makeGroup([s * 0.1, 0.95, 0], hero);
-    makeMesh(cy(0.088, 0.066, 0.46), cu, [0, -0.23, 0], h);
-    makeMesh(cy(0.093, 0.093, 0.035), lea, [0, -0.17, 0], h);
-    const k = makeGroup([0, -0.46, 0], h);
-    makeMesh(sp(0.07), stD, [0, 0, 0.025], k, [1, 1, 0.8]);
-    makeMesh(cy(0.062, 0.048, 0.4), cu, [0, -0.2, 0], k);
-    makeMesh(cy(0.068, 0.064, 0.16), lea, [0, -0.31, 0], k);
-    makeMesh(cy(0.07, 0.07, 0.025), st, [0, -0.24, 0], k);
+    const h = makeGroup([s * 0.105, 0.95, 0], hero);
+    // Походные штаны (бедро)
+    makeMesh(cy(0.092, 0.07, 0.46, 12), pantsMat, [0, -0.23, 0], h);
+    // Диагональный кожаный бедренный ремень с бронзовой пряжкой
+    const thighStrap = makeMesh(cy(0.094, 0.091, 0.032, 12), lea, [0, -0.18, 0], h);
+    thighStrap.rotation.z = s * 0.14;
+    makeMesh(bx(0.02, 0.036, 0.028), brassMat, [s * 0.088, -0.18, 0.025], h);
 
-    // Базовый кожаный сапог
-    makeMesh(bx(0.116, 0.086, 0.22), leaD, [0, -0.442, 0.045], k);
-    makeMesh(bx(0.124, 0.022, 0.236), stD, [0, -0.482, 0.046], k);
-    makeMesh(sp(0.058), lea, [0, -0.448, 0.152], k, [1.02, 0.82, 1.05]);
-    makeMesh(bx(0.088, 0.036, 0.09), stD, [0, -0.402, 0.065], k).rotation.x = 0.32;
+    const k = makeGroup([0, -0.46, 0], h);
+    // Гранёный стальной наколенник с центральным ребром и крепёжным ремнём
+    makeMesh(cy(0.072, 0.07, 0.028, 10), leaD, [0, 0.0, -0.005], k);
+    const kneePlate = makeMesh(oct(0.068), st, [0, 0.005, 0.042], k, [0.98, 1.18, 0.56]);
+    kneePlate.rotation.x = -0.12;
+    makeMesh(bx(0.016, 0.105, 0.024), stLight, [0, 0.005, 0.068], k);
+    makeMesh(sp(0.01, 6, 5), brassMat, [s * 0.044, 0.015, 0.046], k);
+
+    // Голень штанов + высокий походный сапог с мягким кожаным отворотом и обмотками
+    makeMesh(cy(0.066, 0.052, 0.4, 10), pantsMat, [0, -0.2, 0], k);
+    // Кожаное голенище сапога
+    makeMesh(cy(0.068, 0.06, 0.26, 12), lea, [0, -0.28, 0], k);
+    // Отворот-манжета сапога под коленом
+    const bootCuff = makeMesh(cy(0.078, 0.071, 0.065, 12), lea, [0, -0.165, 0.004], k);
+    bootCuff.rotation.x = 0.08;
+    // Перекрёстные кожаные обмотки вокруг голени
+    [-0.22, -0.275, -0.33].forEach((wy, idx) => {
+      const wrap = makeMesh(cy(0.072 - idx * 0.002, 0.07 - idx * 0.002, 0.024, 12), leaD, [0, wy, 0.003], k);
+      wrap.rotation.z = (idx % 2 === 0 ? 1 : -1) * 0.16;
+      wrap.rotation.x = 0.06;
+    });
+    makeMesh(bx(0.018, 0.032, 0.024), brassMat, [s * 0.066, -0.275, 0.02], k);
+
+    // Стопа походного сапога с укреплённым мыском и рельефной подошвой
+    makeMesh(bx(0.118, 0.086, 0.224), lea, [0, -0.442, 0.046], k);
+    makeMesh(bx(0.126, 0.024, 0.24), leaD, [0, -0.482, 0.048], k);
+    makeMesh(sp(0.059, 10, 8), leaD, [0, -0.448, 0.154], k, [1.03, 0.82, 1.08]);
+    const instepStrap = makeMesh(bx(0.122, 0.028, 0.065), leaD, [0, -0.402, 0.072], k);
+    instepStrap.rotation.x = 0.34;
+    makeMesh(bx(0.022, 0.022, 0.024), st, [s * 0.058, -0.406, 0.08], k);
 
     // 1. Экипировка «УГОЛЬНЫЙ САПОГ» (по мудборду 4: массивный ботинок из потрескавшейся лавовой корки,
     // 3 бронзовых ремня с пряжками и заклёпками, вечно раскалённая протекторная подошва)
@@ -431,73 +469,146 @@ const heroRig = (function buildCoalbearerHero() {
     return { h, k };
   });
 
-  // Торс, туника, кираса, воротник и перекрещенные кожаные ремни
-  makeMesh(cy(0.2, 0.18, 0.16, 14), cu, [0, 0.93, 0], up, [1, 1, 0.74]);
-  makeMesh(cy(0.235, 0.19, 0.56, 16), cu, [0, 1.24, 0], up, [1, 1, 0.72]);
-  makeMesh(sp(0.235, 16, 8), cu, [0, 1.52, 0], up, [1, 0.35, 0.72]);
-  makeMesh(cy(0.238, 0.238, 0.13, 18), lea, [0, 0.99, 0], up, [1, 1, 0.78]);
-  makeMesh(cy(0.07, 0.085, 0.14), cuD, [0, 1.57, 0], up);
-  makeMesh(new T.TorusGeometry(0.1, 0.02, 6, 16), st, [0, 1.55, 0], up).rotation.x = PI / 2;
+  // Торс Искателя: стёганый походный гамбезон, разрезные полы, перекрёстная разгрузка, подсумки, фляга и ножны
+  makeMesh(cy(0.205, 0.188, 0.16, 14), cu, [0, 0.93, 0], up, [1, 1, 0.74]);
+  makeMesh(cy(0.242, 0.195, 0.56, 16), cu, [0, 1.24, 0], up, [1, 1, 0.72]);
+  makeMesh(sp(0.242, 16, 8), cu, [0, 1.51, 0], up, [1, 0.35, 0.72]);
 
-  // Развевающийся плащ и оплечье с бронзовой фибулой (вместо ружья за спиной — как на всех мудбордах!)
-  const cloakGroup = makeGroup([0, 1.52, -0.12], up);
-  // Оплечье-пелерина на плечах
+  // Вертикальная рельефная простёжка гамбезона на груди и центральный кожаный разрез с завязками
+  [-0.12, -0.06, 0.06, 0.12].forEach((qx) => {
+    makeMesh(bx(0.038, 0.44, 0.018), cu, [qx, 1.24, 0.158 - Math.abs(qx) * 0.24], up);
+    makeMesh(bx(0.008, 0.44, 0.02), cuD, [qx + 0.02, 1.24, 0.156 - Math.abs(qx) * 0.24], up);
+  });
+  makeMesh(bx(0.022, 0.46, 0.022), leaD, [0, 1.24, 0.162], up);
+
+  // Разрезные полы стёганого гамбезона (до середины бедра, с кожаной окантовкой)
+  [-1, 1].forEach((s) => {
+    const frontTasset = makeGroup([s * 0.115, 0.84, 0.135], up);
+    frontTasset.rotation.set(-0.08, s * 0.24, s * 0.05);
+    makeMesh(bx(0.165, 0.26, 0.024), cu, [0, 0, 0], frontTasset);
+    makeMesh(bx(0.172, 0.024, 0.028), leaD, [0, -0.125, 0], frontTasset);
+    makeMesh(bx(0.014, 0.25, 0.027), cuD, [-s * 0.03, 0, 0.002], frontTasset);
+    makeMesh(bx(0.014, 0.25, 0.027), cuD, [s * 0.03, 0, 0.002], frontTasset);
+
+    const sideTasset = makeGroup([s * 0.215, 0.84, -0.01], up);
+    sideTasset.rotation.set(0, s * PI / 2, s * 0.08);
+    makeMesh(bx(0.19, 0.25, 0.022), cu, [0, 0, 0], sideTasset);
+    makeMesh(bx(0.196, 0.022, 0.026), leaD, [0, -0.12, 0], sideTasset);
+  });
+
+  // Широкий кожаный походный пояс
+  makeMesh(cy(0.24, 0.242, 0.115, 18), lea, [0, 0.99, 0], up, [1, 1, 0.78]);
+  makeMesh(cy(0.244, 0.244, 0.018, 18), leaD, [0, 1.045, 0], up, [1, 1, 0.78]);
+  makeMesh(cy(0.244, 0.244, 0.018, 18), leaD, [0, 0.935, 0], up, [1, 1, 0.78]);
+
+  // Шея и многослойный тёмный обмотанный шарф-воротник (как на концепте)
+  makeMesh(cy(0.072, 0.088, 0.14, 12), cuD, [0, 1.57, 0], up);
+  makeMesh(new T.TorusGeometry(0.135, 0.044, 8, 18), scarfMat, [0, 1.54, 0.01], up, [1.05, 0.92, 1]).rotation.x = PI / 2;
+  makeMesh(new T.TorusGeometry(0.122, 0.036, 8, 18), cloakTrimMat, [0, 1.585, 0.015], up, [1.02, 0.95, 1]).rotation.set(PI / 2 + 0.1, 0, 0.08);
+
+  // Тёмный походный плащ с рваным зубчатым подолом (по концепту Искателя)
+  const cloakGroup = makeGroup([0, 1.53, -0.11], up);
+  // Оплечье-пелерина, мягко переходящее от шарфа за плечи
   makeMesh(
-    cy(0.24, 0.31, 0.22, 14, 1, true, -PI * 0.75, PI * 1.5),
+    cy(0.23, 0.32, 0.21, 16, 1, true, -PI * 0.72, PI * 1.44),
     cloakMat,
-    [0, -0.04, 0.08],
+    [0, -0.04, 0.075],
     cloakGroup,
-    [1.08, 1, 0.82]
+    [1.1, 1, 0.82]
   );
-  // Бронзовая застёжка-фибула плаща на груди у ворота
-  makeMesh(cy(0.038, 0.038, 0.018, 12), brassMat, [0, -0.03, 0.29], cloakGroup).rotation.x = PI / 2;
-  makeMesh(oct(0.022), compassTurquoiseMat, [0, -0.03, 0.30], cloakGroup);
+  // Бронзовая круглая застёжка-фибула на правом плече/груди (как на концепте)
+  const brooch = makeMesh(cy(0.032, 0.032, 0.016, 12), brassMat, [-0.115, -0.055, 0.275], cloakGroup);
+  brooch.rotation.set(PI / 2 - 0.15, 0, 0.2);
+  makeMesh(sp(0.015, 8, 6), stLight, [-0.115, -0.055, 0.283], cloakGroup);
 
   // Articulated шарнир полотна плаща за спиной (развевается при беге, прыжках и рывке)
-  const cloakSwingPivot = makeGroup([0, -0.05, -0.09], cloakGroup);
-  // Верхняя и нижняя секции спинного плаща с клиновидными фалдами
-  makeMesh(bx(0.46, 0.48, 0.022), cloakMat, [0, -0.24, -0.02], cloakSwingPivot);
+  const cloakSwingPivot = makeGroup([0, -0.05, -0.085], cloakGroup);
+  // Верхняя секция плаща с вертикальными складками
+  makeMesh(bx(0.46, 0.5, 0.022), cloakMat, [0, -0.25, -0.02], cloakSwingPivot);
+  [-0.14, 0, 0.14].forEach((fx) => {
+    makeMesh(cy(0.024, 0.036, 0.5, 6), cloakTrimMat, [fx, -0.25, -0.032], cloakSwingPivot, [1, 1, 0.45]);
+  });
   [-1, 1].forEach((s) => {
     const sideFold = makeMesh(
-      bx(0.14, 0.52, 0.02),
-      cloakTrimMat,
-      [s * 0.22, -0.25, 0.02],
+      bx(0.16, 0.54, 0.02),
+      cloakMat,
+      [s * 0.23, -0.26, 0.022],
       cloakSwingPivot
     );
-    sideFold.rotation.y = -s * 0.28;
-  });
-  const cloakLowerPivot = makeGroup([0, -0.46, -0.02], cloakSwingPivot);
-  makeMesh(bx(0.54, 0.56, 0.018), cloakMat, [0, -0.26, -0.01], cloakLowerPivot);
-  [-1, 0, 1].forEach((tailIdx) => {
-    const tail = makeMesh(
-      cn(0.11, 0.24, 4),
-      cloakTrimMat,
-      [tailIdx * 0.17, -0.58, -0.01],
-      cloakLowerPivot,
-      [1.1, 1, 0.2]
-    );
-    tail.rotation.x = PI;
+    sideFold.rotation.y = -s * 0.32;
   });
 
+  // Нижняя секция плаща с характерным асимметричным рваным подолом (7 рваных языков ткани)
+  const cloakLowerPivot = makeGroup([0, -0.48, -0.02], cloakSwingPivot);
+  makeMesh(bx(0.56, 0.48, 0.018), cloakMat, [0, -0.23, -0.01], cloakLowerPivot);
+  [-1, 1].forEach((s) => {
+    const lowerSide = makeMesh(
+      bx(0.15, 0.46, 0.016),
+      cloakTrimMat,
+      [s * 0.28, -0.22, 0.032],
+      cloakLowerPivot
+    );
+    lowerSide.rotation.set(0.04, -s * 0.38, s * 0.06);
+  });
+  const raggedTails = [
+    [-0.27, 0.34, 0.09, 0.08],
+    [-0.18, 0.25, 0.08, -0.04],
+    [-0.09, 0.32, 0.095, 0.03],
+    [0.0, 0.22, 0.085, 0.0],
+    [0.095, 0.36, 0.09, -0.05],
+    [0.19, 0.26, 0.085, 0.04],
+    [0.275, 0.33, 0.09, -0.08]
+  ];
+  raggedTails.forEach(([tx, tLen, tRad, tiltZ], idx) => {
+    const tail = makeMesh(
+      cn(tRad, tLen, 4),
+      idx % 2 === 0 ? cloakMat : cloakTrimMat,
+      [tx, -0.45 - tLen * 0.42, -0.01],
+      cloakLowerPivot,
+      [1.05, 1, 0.16]
+    );
+    tail.rotation.set(PI, 0, tiltZ);
+  });
+
+  // Перекрёстная кожаная разгрузка (портупея) на груди с центральной пряжкой и нижним поперечным ремнём
   [1, -1].forEach((s) => {
-    const g = makeGroup([0, 1.26, 0], up);
-    g.rotation.z = s * 0.5;
-    makeMesh(new T.TorusGeometry(0.262, 0.017, 6, 32), lea, [0, 0, 0], g, [1, 0.645, 1]).rotation.x =
+    const g = makeGroup([0, 1.27, 0], up);
+    g.rotation.z = s * 0.56;
+    makeMesh(new T.TorusGeometry(0.264, 0.02, 6, 32), lea, [0, 0, 0], g, [1, 0.65, 1]).rotation.x =
       PI / 2;
   });
+  // Центральная металлическая пряжка перекрёстья на груди
+  makeMesh(bx(0.064, 0.064, 0.026), brassMat, [0, 1.25, 0.175], up);
+  makeMesh(bx(0.038, 0.038, 0.029), leaD, [0, 1.25, 0.176], up);
+  // Поперечный нагрудный ремень
+  makeMesh(cy(0.236, 0.232, 0.028, 16), leaD, [0, 1.14, 0], up, [1, 1, 0.74]);
 
-  // Пряжка базового пояса и кожаные подсумки
-  makeMesh(bx(0.095, 0.095, 0.03), stD, [0, 0.99, 0.2], up);
+  // Массивная пряжка походного пояса и 4 кожаных подсумка + фляга/граната + ножны на левом бедре
+  makeMesh(bx(0.092, 0.096, 0.032), brassMat, [0, 0.99, 0.198], up);
+  makeMesh(bx(0.056, 0.06, 0.035), leaD, [0, 0.99, 0.2], up);
   [
-    [0.188, 0.153, 0.7],
-    [-0.188, 0.153, -0.7],
-    [-0.268, 0, -1.57]
-  ].forEach(([x, z, r]) => {
+    [0.14, 0.175, 0.52, 0.082],
+    [-0.145, 0.172, -0.52, 0.088],
+    [0.242, 0.055, 1.28, 0.092],
+    [-0.245, 0.045, -1.28, 0.088]
+  ].forEach(([x, z, r, pw]) => {
     const p = makeGroup([x, 0.96, z], up);
     p.rotation.y = r;
-    makeMesh(bx(0.095, 0.105, 0.055), lea, [0, 0, 0], p);
-    makeMesh(bx(0.098, 0.024, 0.058), stD, [0, 0.03, 0], p);
+    makeMesh(bx(pw, 0.105, 0.056), lea, [0, 0, 0], p);
+    makeMesh(bx(pw + 0.006, 0.036, 0.06), leaD, [0, 0.034, 0.002], p);
+    makeMesh(bx(0.02, 0.022, 0.012), brassMat, [0, 0.016, 0.031], p);
   });
+  // Походная металлическая фляга/граната на правом боку пояса
+  const flask = makeGroup([-0.22, 0.87, 0.12], up);
+  flask.rotation.z = 0.22;
+  makeMesh(cy(0.032, 0.034, 0.088, 10), st, [0, 0, 0], flask);
+  makeMesh(cy(0.016, 0.022, 0.026, 8), brassMat, [0, 0.054, 0], flask);
+  // Кожаные ножны на левом бедре (как на ортографии концепта)
+  const scabbard = makeGroup([0.23, 0.78, -0.05], up);
+  scabbard.rotation.set(0.32, 0.18, 0.24);
+  makeMesh(bx(0.048, 0.44, 0.026), leaD, [0, 0, 0], scabbard);
+  makeMesh(bx(0.054, 0.045, 0.032), brassMat, [0, 0.205, 0], scabbard);
+  makeMesh(cn(0.024, 0.065, 4), st, [0, -0.245, 0], scabbard, [1, 1, 0.6]).rotation.x = PI;
 
   const beltGlow = new T.Sprite(
     new T.SpriteMaterial({
@@ -720,20 +831,83 @@ const heroRig = (function buildCoalbearerHero() {
   }
   smeltCrystalGroup.visible = false;
 
-  // Руки с плечевым ('a') и локтевым ('e') суставами
+  // Руки Искателя: многослойные стальные паульдроны с заклёпками, стёганые рукава, кожаные наручи и перчатки
   const arms = [1, -1].map((s) => {
-    const a = makeGroup([s * 0.29, 1.47, 0], up);
-    makeMesh(sp(0.105, 12, 8), stD, [0, 0.01, 0], a, [1, 0.72, 1.05]);
-    makeMesh(cy(0.062, 0.052, 0.33), cu, [0, -0.17, 0], a);
+    const a = makeGroup([s * 0.295, 1.47, 0], up);
+    // Многослойный стальной наплечник (3 перекрывающиеся пластины-ламели + заклёпки)
+    const pauldronTop = makeMesh(sp(0.115, 12, 8, 0, PI * 2, 0, PI * 0.62), st, [s * 0.01, 0.025, 0], a, [1.08, 0.82, 1.12]);
+    pauldronTop.rotation.z = -s * 0.28;
+    const pauldronMid = makeMesh(cy(0.098, 0.106, 0.065, 10, 1, false), stD, [s * 0.022, -0.055, 0], a, [0.95, 1, 1.05]);
+    pauldronMid.rotation.z = -s * 0.18;
+    const pauldronLow = makeMesh(cy(0.088, 0.095, 0.052, 10, 1, false), st, [s * 0.025, -0.112, 0], a, [0.92, 1, 1.0]);
+    pauldronLow.rotation.z = -s * 0.1;
+    // Заклёпки и стальной кант наплечника
+    [-0.045, 0.045].forEach((rz) => {
+      makeMesh(sp(0.01, 6, 5), stLight, [s * 0.102, 0.018, rz], a);
+      makeMesh(sp(0.009, 6, 5), brassMat, [s * 0.098, -0.058, rz * 0.9], a);
+    });
+
+    // Стёганый рукав выше локтя
+    makeMesh(cy(0.064, 0.054, 0.33, 10), cu, [0, -0.175, 0], a);
+    makeMesh(cy(0.067, 0.067, 0.016, 10), cuD, [0, -0.22, 0], a);
+
     const e = makeGroup([0, -0.34, 0], a);
-    makeMesh(sp(0.052), cuD, [0, 0, 0], e);
-    makeMesh(cy(0.05, 0.044, 0.3), cu, [0, -0.16, 0], e);
-    makeMesh(cy(0.062, 0.056, 0.15), lea, [0, -0.19, 0], e);
-    makeMesh(cy(0.064, 0.064, 0.025), st, [0, -0.12, 0], e);
-    makeMesh(sp(0.052, 10, 8), leaD, [0, -0.33, 0], e, [1, 1.1, 0.9]);
-    makeMesh(bx(0.07, 0.03, 0.06), stD, [0, -0.31, 0.03], e);
+    makeMesh(sp(0.054, 10, 8), cuD, [0, 0, 0], e);
+    makeMesh(cy(0.052, 0.044, 0.3, 10), cu, [0, -0.16, 0], e);
+    // Длинный коричневый кожаный наруч с отворотом, 2 ремешками и бронзовыми пряжками
+    makeMesh(cy(0.066, 0.056, 0.185, 12), lea, [0, -0.195, 0], e);
+    makeMesh(cy(0.071, 0.068, 0.028, 12), leaD, [0, -0.11, 0], e);
+    [-0.16, -0.235].forEach((sy) => {
+      makeMesh(cy(0.066, 0.064, 0.02, 12), leaD, [0, sy, 0], e);
+      makeMesh(bx(0.018, 0.024, 0.024), brassMat, [s * 0.064, sy, 0.016], e);
+    });
+    // Перчатка со стальным щитком на тыльной стороне кисти
+    makeMesh(sp(0.052, 10, 8), leaD, [0, -0.33, 0], e, [1, 1.12, 0.92]);
+    makeMesh(bx(0.072, 0.036, 0.058), st, [0, -0.315, 0.026], e);
     return { a, e };
   });
+
+  // Базовое снаряжение Искателя с концепта:
+  // 1) Походный короткий меч в правой руке (arms[1], скрывается при экипировке Осколка/Ударной волны)
+  const seekerSwordGroup = makeGroup([0, -0.34, 0.04], arms[1].e);
+  seekerSwordGroup.rotation.set(PI * 0.44, 0, 0.08);
+  // Рукоять с кожаной обмоткой и стальное навершие
+  makeMesh(cy(0.015, 0.014, 0.14, 8), leaD, [0, -0.04, 0], seekerSwordGroup);
+  makeMesh(oct(0.026), st, [0, -0.12, 0], seekerSwordGroup, [1, 0.9, 0.75]);
+  // Стальная гарда с бронзовой вставкой
+  makeMesh(bx(0.16, 0.024, 0.032), st, [0, 0.032, 0], seekerSwordGroup);
+  makeMesh(bx(0.042, 0.03, 0.036), brassMat, [0, 0.032, 0], seekerSwordGroup);
+  // Прямой обоюдоострый стальной клинок с долом и остриём
+  makeMesh(bx(0.054, 0.44, 0.014), stLight, [0, 0.26, 0], seekerSwordGroup);
+  makeMesh(bx(0.016, 0.36, 0.018), stD, [0, 0.23, 0], seekerSwordGroup);
+  const swordTip = makeMesh(cn(0.038, 0.13, 4), stLight, [0, 0.545, 0], seekerSwordGroup, [1, 1, 0.26]);
+  swordTip.rotation.y = PI / 4;
+
+  // 2) Путеводный артефакт (Реликвия) над раскрытой левой ладонью (arms[0], скрывается при экипировке Огненных шаров)
+  const seekerRelicGroup = makeGroup([0.02, -0.37, 0.135], arms[0].e);
+  const seekerRelicCore = makeMesh(ico(0.056, 1), relicCoreMat, [0, 0, 0], seekerRelicGroup);
+  const seekerRelicRingA = makeMesh(new T.TorusGeometry(0.072, 0.0085, 8, 22), brassMat, [0, 0, 0], seekerRelicGroup);
+  const seekerRelicRingB = makeMesh(new T.TorusGeometry(0.076, 0.0075, 8, 22), brassMat, [0, 0, 0], seekerRelicGroup);
+  seekerRelicRingB.rotation.set(PI / 2, 0.4, 0);
+  const seekerRelicRingC = makeMesh(new T.TorusGeometry(0.066, 0.006, 6, 18), stLight, [0, 0, 0], seekerRelicGroup);
+  seekerRelicRingC.rotation.set(0.75, -0.6, 0.5);
+  const seekerRelicSparks = [];
+  for (let rs = 0; rs < 3; rs++) {
+    const spk = makeMesh(oct(0.014), relicCoreMat, [0, 0, 0], seekerRelicGroup);
+    seekerRelicSparks.push(spk);
+  }
+  const seekerRelicGlow = new T.Sprite(
+    new T.SpriteMaterial({
+      map: TEXTURES.glowIce,
+      color: 0x6ef4ff,
+      transparent: true,
+      opacity: 0.72,
+      blending: T.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  seekerRelicGlow.scale.setScalar(0.36);
+  seekerRelicGroup.add(seekerRelicGlow);
 
   // ==================== 7. МИНИ-МОДЕЛИ ПОЛУЧАЕМОГО ОРУЖИЯ НА ГЕРОЕ ====================
 
@@ -949,51 +1123,71 @@ const heroRig = (function buildCoalbearerHero() {
   }
   tomeMagFieldGroup.visible = false;
 
-  // Шлем в глубоком капюшоне со светящимся бирюзовым визором
+  // Голова Искателя: закрытый стальной шлем-барбют с Т-образным бирюзовым визором и глубокий капюшон
   const hd = makeGroup([0, 1.66, 0], up);
-  makeMesh(sp(1, 20, 14), cuD, [0, 0, 0], hd, [0.205, 0.225, 0.225]);
-  // Скульптурный тёмный капюшон поверх шлема (в едином стиле с мудбордами)
+  // Купол закрытого стального шлема
+  makeMesh(sp(1, 16, 12), st, [0, 0.01, -0.005], hd, [0.165, 0.195, 0.19]);
+  // Гранёное забрало-маска (сужается к подбородку, как на концепте)
+  makeMesh(cy(0.158, 0.105, 0.21, 8), st, [0, -0.04, 0.035], hd, [0.95, 1, 0.96]);
+  // Центральный вертикальный стальной гребень на лбу и подбородке шлема
+  makeMesh(bx(0.02, 0.13, 0.04), stLight, [0, 0.08, 0.18], hd).rotation.x = -0.25;
+  // Тёмная утопленная подложка Т-образной прорези визора
   makeMesh(
-    sp(0.242, 16, 12, 0, PI * 2, 0, PI * 0.68),
-    cloakMat,
-    [0, 0.02, -0.02],
-    hd,
-    [0.98, 1.08, 1.08]
-  );
-  makeMesh(cy(0.14, 0.11, 0.1, 14), cuD, [0, -0.2, 0], hd, [1, 1, 1.05]);
-  makeMesh(
-    new T.CylinderGeometry(0.232, 0.232, 0.1, 20, 1, true, -0.85, 1.7),
+    new T.CylinderGeometry(0.168, 0.164, 0.046, 16, 1, true, -0.68, 1.36),
     stD,
-    [0, 0.025, 0],
+    [0, 0.015, 0.032],
     hd,
-    [0.915, 1, 1]
+    [0.95, 1, 0.98]
   );
+  // Светящийся голубовато-бирюзовый Т-образный визор (горизонтальная щель глаз + вертикальная прорезь)
   makeMesh(
-    new T.CylinderGeometry(0.238, 0.238, 0.05, 20, 1, true, -0.725, 1.45),
+    new T.CylinderGeometry(0.172, 0.17, 0.024, 16, 1, true, -0.58, 1.16),
     vis,
-    [0, 0.025, 0],
+    [0, 0.016, 0.034],
     hd,
-    [0.915, 1, 1]
+    [0.95, 1, 0.98]
   );
-  const cg = makeGroup([0, 0, 0], hd);
-  cg.rotation.y = PI / 2;
-  makeMesh(new T.TorusGeometry(0.232, 0.014, 6, 24, PI * 0.83), st, [0, 0, 0], cg);
-  [1, -1].forEach((s) => {
-    makeMesh(cy(0.035, 0.035, 0.03, 8), stD, [s * 0.195, -0.07, 0.05], hd).rotation.z = PI / 2;
+  makeMesh(bx(0.018, 0.092, 0.02), vis, [0, -0.035, 0.196], hd);
+  makeMesh(bx(0.026, 0.115, 0.014), stD, [0, -0.048, 0.19], hd);
+  // Боковые щитки-скулы шлема и заклёпки
+  [-1, 1].forEach((s) => {
+    const cheek = makeMesh(bx(0.032, 0.12, 0.11), stD, [s * 0.138, -0.055, 0.06], hd);
+    cheek.rotation.y = s * 0.28;
+    makeMesh(sp(0.01, 6, 5), stLight, [s * 0.154, -0.02, 0.08], hd);
+  });
+
+  // Глубокий скульптурный тканевый капюшон поверх шлема (с нависающим козырьком и боковыми складками)
+  makeMesh(
+    sp(0.232, 16, 12, 0, PI * 2, 0, PI * 0.66),
+    cloakMat,
+    [0, 0.035, -0.02],
+    hd,
+    [1.0, 1.08, 1.14]
+  );
+  // Нависающий острый край-козырёк капюшона над лбом
+  const hoodPeak = makeMesh(cn(0.17, 0.16, 5), cloakMat, [0, 0.17, 0.065], hd, [1.05, 0.55, 1.18]);
+  hoodPeak.rotation.x = 0.52;
+  // Задняя заострённая складка капюшона (как на виде сбоку и сзади)
+  const hoodTail = makeMesh(cn(0.16, 0.24, 6), cloakTrimMat, [0, 0.06, -0.18], hd, [0.95, 1, 0.85]);
+  hoodTail.rotation.x = -1.25;
+  // Боковые тканевые борта капюшона, обрамляющие лицо-шлем
+  [-1, 1].forEach((s) => {
+    const hoodSide = makeMesh(bx(0.055, 0.26, 0.18), cloakMat, [s * 0.182, -0.025, 0.045], hd);
+    hoodSide.rotation.set(0.12, s * 0.22, -s * 0.12);
   });
 
   const visorGlow = new T.Sprite(
     new T.SpriteMaterial({
       map: TEXTURES.glowIce,
-      color: 0x45fff0,
+      color: 0x62f4ff,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.52,
       blending: T.AdditiveBlending,
       depthWrite: false
     })
   );
-  visorGlow.position.set(0, 0.025, 0.26);
-  visorGlow.scale.set(0.55, 0.28, 1);
+  visorGlow.position.set(0, 0.015, 0.25);
+  visorGlow.scale.set(0.46, 0.24, 1);
   hd.add(visorGlow);
 
   return {
@@ -1005,6 +1199,14 @@ const heroRig = (function buildCoalbearerHero() {
     hd,
     cloakSwingPivot,
     cloakLowerPivot,
+    seekerSwordGroup,
+    seekerRelicGroup,
+    seekerRelicCore,
+    seekerRelicRingA,
+    seekerRelicRingB,
+    seekerRelicRingC,
+    seekerRelicSparks,
+    seekerRelicGlow,
     coalBootMods,
     iceSoleMods,
     thunderBeltGroup,
@@ -1106,8 +1308,8 @@ function updatePlayerAnimation(dt) {
       rig.cu.color.setHex(0x426652);
       rig.cuD.color.setHex(0x294234);
     } else {
-      rig.cu.color.setHex(0x4f7a69);
-      rig.cuD.color.setHex(0x35574b);
+      rig.cu.color.setHex(0x5e747c);
+      rig.cuD.color.setHex(0x3b4d55);
     }
   }
 
@@ -1320,8 +1522,36 @@ function updatePlayerAnimation(dt) {
   const dmgTomeStacks = tomes.dmg | 0;
   const weaponWhiteBoost = dmgTomeStacks > 0 ? Math.min(0.8, dmgTomeStacks * 0.16) : 0;
 
-  // 5A. Огненные шары (мини-сфера в правой руке)
+  // 5. Базовое снаряжение Искателя: походный меч (правая рука) и Путеводный артефакт (левая рука)
   const fireLv = weapons.fire | 0;
+  const bladeLvPre = weapons.blade | 0;
+  const waveLvPre = weapons.wave | 0;
+  if (rig.seekerSwordGroup) {
+    rig.seekerSwordGroup.visible = bladeLvPre <= 0 && waveLvPre <= 0;
+  }
+  if (rig.seekerRelicGroup) {
+    const showRelic = fireLv <= 0;
+    rig.seekerRelicGroup.visible = showRelic;
+    if (showRelic) {
+      rig.seekerRelicGroup.position.y = -0.37 + Math.sin(time * 3.4) * 0.018;
+      rig.seekerRelicCore.rotation.set(time * 0.9, time * 1.4, 0);
+      rig.seekerRelicRingA.rotation.set(time * 1.3, time * 0.8, 0.35);
+      rig.seekerRelicRingB.rotation.set(Math.PI / 2 + Math.sin(time * 1.1) * 0.25, -time * 1.7, 0);
+      rig.seekerRelicRingC.rotation.set(0.75 + time * 0.7, -time * 1.2, time * 1.5);
+      rig.seekerRelicGlow.material.opacity = 0.62 + 0.18 * Math.sin(time * 4.2);
+      for (let rs = 0; rs < rig.seekerRelicSparks.length; rs++) {
+        const ra = time * 2.8 + (rs * TWO_PI) / 3;
+        rig.seekerRelicSparks[rs].position.set(
+          Math.cos(ra) * 0.098,
+          Math.sin(ra * 1.4) * 0.048,
+          Math.sin(ra) * 0.098
+        );
+        rig.seekerRelicSparks[rs].rotation.y = ra;
+      }
+    }
+  }
+
+  // 5A. Огненные шары (мини-сфера в левой руке)
   rig.miniFireWeaponGroup.visible = fireLv > 0;
   if (fireLv > 0) {
     const breathScale =
