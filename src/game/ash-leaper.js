@@ -1,0 +1,323 @@
+const ASH_LEAPER_SLASH_RANGE = 2.25;
+const ASH_LEAPER_SLASH_ANGLE = 0.82;
+const ASH_LEAPER_LANDING_RANGE = 2.5;
+const ASH_LEAPER_FLIGHT_TIME = 0.57;
+
+function buildAshLeaper(art) {
+  const rock = new THREE.IcosahedronGeometry(1, 0);
+  const glass = new THREE.DodecahedronGeometry(1, 0);
+  const shard = new THREE.OctahedronGeometry(1, 0);
+  const obsidian = 0x19171d;
+  const plate = 0x29262e;
+  const edge = 0x514955;
+  const magma = 0xf4511b;
+  const core = 0xffbf63;
+
+  art.part('body', glass, obsidian, [0, 0.91, -0.22], [-0.2, 0.23, 0], [0.49, 0.36, 0.73]);
+  art.part('body', rock, plate, [0, 0.91, 0.32], [0.4, 0.1, 0], [0.49, 0.4, 0.5]);
+  art.part('body', rock, obsidian, [0, 0.78, -0.66], [-0.2, 0.4, 0.2], [0.37, 0.34, 0.39]);
+  art.part('body', rock, magma, [0, 0.72, 0.04], [0, 0, 0], [0.42, 0.27, 0.58], true);
+
+  art.joint('tail', 'body', [0, 0.79, -0.84]);
+  art.spike('tail', [0, 0, 0], [-0.12, -0.14, -0.51], 0.18, 0.1, plate, false, 4);
+  art.spike('tail', [-0.12, -0.14, -0.51], [-0.25, 0.02, -0.91], 0.105, 0, edge, false, 4);
+  art.spike('tail', [-0.07, -0.01, -0.3], [-0.15, 0.15, -0.57], 0.084, 0, plate, false, 4);
+
+  // Overlapping, asymmetrical masses of glass keep the serrated silhouette readable from above.
+  for (const [i, [x, y, z, length, width, lean]] of [
+    [0.06, 1.23, 0.42, 0.32, 0.16, -0.19],
+    [-0.11, 1.28, 0.2, 0.58, 0.21, 0.23],
+    [0.13, 1.3, 0.01, 0.52, 0.18, -0.25],
+    [-0.04, 1.28, -0.29, 0.53, 0.23, 0.25],
+    [-0.16, 1.14, -0.51, 0.37, 0.16, 0.4],
+    [0.09, 1.03, -0.75, 0.33, 0.14, -0.24]
+  ].entries()) {
+    art.part('body', shard, i % 2 ? plate : edge, [x, y, z], [-0.59, i * 0.23, lean], [width * 0.57, length, width]);
+  }
+
+  art.joint('head', 'body', [0, 0.92, 0.54]);
+  art.part('head', glass, obsidian, [0, 0.025, 0.14], [0.25, 0.13, 0], [0.35, 0.245, 0.36]);
+  art.part('head', rock, plate, [0, -0.091, 0.38], [0.28, 0, 0], [0.254, 0.136, 0.238]);
+  art.part('head', rock, magma, [0, -0.151, 0.34], [0.16, 0, 0], [0.245, 0.07, 0.27], true);
+  art.part('head', rock, core, [0, -0.169, 0.475], [0.16, 0, 0], [0.177, 0.045, 0.127], true);
+  art.joint('jaw', 'head', [0, -0.124, 0.078]);
+  art.part('jaw', glass, plate, [0, -0.12, 0.263], [0.22, 0, 0], [0.24, 0.069, 0.252]);
+
+  const legs = [];
+  for (const side of [-1, 1]) {
+    const sx = x => side * x;
+    const sideName = side < 0 ? 'Left' : 'Right';
+    art.spike('head', [sx(0.322), 0.006, 0.169], [sx(0.224), -0.066, 0.395], 0.043, 0.009, core, true, 3);
+    art.spike('head', [sx(0.293), 0.072, 0.12], [sx(0.22), -0.016, 0.424], 0.075, 0.024, edge, false, 4);
+    art.spike('head', [sx(0.195), 0.13, 0.043], [sx(0.34), 0.31, -0.212], 0.118, 0, obsidian, false, 4);
+    for (let tooth = 0; tooth < 3; tooth++) {
+      const z = tooth * 0.103;
+      art.spike('head', [sx(0.21 - tooth * 0.021), -0.113, 0.318 + z], [sx(0.202 - tooth * 0.029), -0.237, 0.332 + z], 0.047 - tooth * 0.008, 0, edge, false, 3);
+      art.spike('jaw', [sx(0.211 - tooth * 0.026), -0.093, 0.197 + z], [sx(0.194 - tooth * 0.025), -0.021, 0.21 + z], 0.034 - tooth * 0.005, 0, edge, false, 3);
+    }
+    art.part('body', rock, edge, [sx(0.408), 1.024, 0.3], [0.49, side * 0.35, -side * 0.39], [0.23, 0.25, 0.35]);
+    art.spike('body', [sx(0.429), 0.835, 0.21], [sx(0.398), 0.752, -0.45], 0.037, 0.018, magma, true, 3);
+    art.spike('body', [sx(0.4), 0.87, -0.29], [sx(0.385), 0.73, -0.65], 0.035, 0.012, core, true, 3);
+
+    for (const front of [true, false]) {
+      const hip = `${front ? 'fore' : 'hind'}${sideName}`;
+      const shin = `${hip}Shin`;
+      legs.push({ hip, shin, side, front });
+      art.joint(hip, 'body', [sx(front ? 0.39 : 0.37), front ? 0.9 : 0.77, front ? 0.38 : -0.6]);
+      const knee = front ? [sx(0.19), -0.32, 0.23] : [sx(0.3), -0.18, 0.37];
+      const ankle = front ? [sx(0.08), -0.489, 0.027] : [sx(0.06), -0.473, -0.37];
+      art.spike(hip, [0, 0.1, -0.06], knee, front ? 0.196 : 0.34, 0.129, obsidian, false, 4);
+      art.part(hip, rock, plate, front ? [sx(0.108), -0.135, 0.128] : [sx(0.128), 0.01, 0.148],
+        [front ? -0.48 : -0.73, side * 0.18, side * 0.17], front ? [0.195, 0.244, 0.22] : [0.316, 0.324, 0.432]);
+      if (!front) {
+        art.part(hip, shard, edge, [sx(0.208), 0.246, -0.025], [-0.8, side * 0.3, -side * 0.34], [0.135, 0.31, 0.18]);
+        art.spike(hip, [sx(0.372), 0.127, 0.087], [sx(0.378), -0.105, 0.31], 0.027, 0.011, magma, true, 3);
+      }
+      art.joint(shin, hip, knee);
+      art.part(shin, rock, edge, [0, 0, 0], [0.34, side * 0.41, -side * 0.23], [0.158, 0.164, 0.16]);
+      art.spike(shin, [0, 0, 0], ankle, 0.147, 0.065, plate, false, 4);
+      art.part(shin, glass, obsidian, ankle, [0.15, side * 0.16, 0], [0.173, 0.086, 0.119]);
+      for (let toe = -1; toe <= 1; toe++) {
+        const knuckle = [ankle[0] + toe * 0.072, ankle[1] - 0.013, ankle[2] + 0.064];
+        const bend = [ankle[0] + toe * 0.105, ankle[1] - 0.017, ankle[2] + (front ? 0.206 : 0.179)];
+        const tip = [ankle[0] + toe * 0.126, ankle[1] - 0.065, ankle[2] + (front ? 0.39 : 0.285) - 0.036 * Math.abs(toe)];
+        art.spike(shin, knuckle, bend, 0.049, 0.032, edge, false, 3);
+        art.spike(shin, bend, tip, 0.034, 0, 0x71616d, false, 3);
+      }
+    }
+  }
+
+  const arcEnd = ASH_LEAPER_SLASH_RANGE / MOB_MODEL_SCALE.l;
+  const arcStart = -Math.PI / 2 - ASH_LEAPER_SLASH_ANGLE;
+  const arcLength = 2 * ASH_LEAPER_SLASH_ANGLE;
+  const warning = new THREE.RingGeometry(arcEnd - 0.085, arcEnd, 18, 1, arcStart, arcLength);
+  warning.rotateX(-Math.PI / 2);
+  art.joint('slashTell', null, [0, 0.054, 0]);
+  art.part('slashTell', warning, 0xd2472f, [0, 0, 0], [0, 0, 0], [1, 1, 1], true);
+  art.joint('slashArc', null, [0, 0.61, 0]);
+  for (let i = 0; i < 3; i++) {
+    const outer = arcEnd - 0.16 * i;
+    const crescent = new THREE.RingGeometry(outer - 0.105, outer, 16, 1, arcStart + 0.16 * i, arcLength - 0.18 * i);
+    crescent.rotateX(-Math.PI / 2);
+    art.part('slashArc', crescent, [0xff8266, 0xffba8a, 0xd95540][i], [0, 0.12 * i, 0], [0, 0, 0.1], [1, 1, 1], true);
+  }
+
+  return (joints, pose) => {
+    const windup = Math.max(0, -pose.attack);
+    const cut = Math.max(0, pose.attack);
+    const lift = Math.max(0, pose.jump);
+    const coil = Math.max(0, -pose.jump);
+    const sway = Math.sin(pose.time * 1.9);
+    joints.body.position.y = -0.225 * coil + 0.04 * lift + 0.032 * Math.abs(pose.stride);
+    joints.body.rotation.x = 0.08 * coil - 0.16 * lift - 0.14 * windup + 0.11 * cut;
+    joints.body.rotation.y = 0.26 * windup - 0.36 * cut;
+    joints.body.rotation.z = 0.08 * windup - 0.13 * cut;
+    joints.head.rotation.x = 0.13 * coil - 0.13 * lift - 0.075 * pose.stride;
+    joints.jaw.rotation.x = 0.08 + 0.05 * sway + 0.29 * coil + 0.25 * cut;
+    joints.tail.rotation.y = 0.14 * sway - 0.25 * pose.stride + 0.17 * windup;
+    joints.tail.rotation.x = 0.18 * lift - 0.26 * coil;
+    for (const { hip, shin, side, front } of legs) {
+      const step = pose.stride * side * (front ? 1 : -1);
+      const slashing = front && side === 1;
+      joints[hip].rotation.x = (front ? -0.43 : 0.73) * lift - (front ? 0.5 : 0.63) * coil + 0.24 * step - (slashing ? 0.56 * windup + 0.34 * cut : 0);
+      joints[hip].rotation.y = slashing ? 0.48 * windup - 0.78 * cut : 0;
+      joints[hip].rotation.z = side * (0.08 * lift - 0.12 * coil);
+      joints[shin].rotation.x = (front ? -0.27 : 0.41) * coil + (front ? 0.44 : -0.67) * lift + 0.16 * Math.max(0, step);
+    }
+    joints.slashTell.visible = windup > 0;
+    joints.slashArc.visible = cut > 0.48;
+    joints.slashArc.rotation.y = 0.5 * (cut - 1);
+  };
+}
+
+function ashLeaperAim(enemy, target, distance) {
+  const yaw = Math.atan2(target.x - enemy.x, target.z - enemy.z);
+  enemy.facingYaw = yaw;
+  enemy.leaperVX = Math.sin(yaw) * distance / ASH_LEAPER_FLIGHT_TIME;
+  enemy.leaperVZ = Math.cos(yaw) * distance / ASH_LEAPER_FLIGHT_TIME;
+}
+
+function ashLeaperMarkLanding(enemy, groundY, duration) {
+  const x = enemy.x + enemy.leaperVX * duration;
+  const z = enemy.z + enemy.leaperVZ * duration;
+  const ground = getGroundHeightAt(x, groundY, z);
+  if (ground > state.lavaY + 0.3 && Math.abs(ground - groundY) < 1.2) {
+    spawnWaveRingEffect(x, ground, z, ASH_LEAPER_LANDING_RANGE, 0xe85926);
+  }
+}
+
+function ashLeaperLand(enemy, groundY, dist) {
+  enemy.y = groundY;
+  enemy.jumpState = 'land';
+  enemy.jumpTimer = 0;
+  enemy.jumpPose = -0.88;
+  enemy.attackCooldown = 1.4;
+  if (groundY <= state.lavaY + 0.3) return;
+  ashMobBlast(enemy, enemy.x, groundY, enemy.z, ASH_LEAPER_LANDING_RANGE, 15);
+  spawnFireLandingRing(enemy.x, groundY, enemy.z);
+  spawnWaveRingEffect(enemy.x, groundY, enemy.z, ASH_LEAPER_LANDING_RANGE, 0xff7427);
+  spawnSparkBurst(enemy.x, groundY, enemy.z, 22, 'land');
+  spawnSmokePuff(enemy.x, groundY, enemy.z, 8);
+  if (dist < 12) triggerScreenShake(0.18);
+}
+
+const ASH_LEAPER = {
+  hp: 27,
+  speed: 5.15,
+  radius: 0.73,
+
+  init(enemy) {
+    enemy.leaperVX = 0;
+    enemy.leaperVZ = 0;
+    enemy.attackPose = 0;
+    enemy.jumpPose = 0;
+  },
+
+  move(enemy, target, dt, motion) {
+    if (enemy.jumpState === 'idle') {
+      if (motion.distance < 1.3 && Math.abs(target.y - enemy.y) < 1.55) {
+        motion.vx = motion.vz = 0;
+        motion.navigate = false;
+      }
+      return;
+    }
+    motion.navigate = false;
+    motion.vx = 0;
+    motion.vz = 0;
+    if (enemy.jumpState !== 'lunge') return;
+
+    const time = Math.min(dt, Math.max(0, enemy.leaperDuration - enemy.jumpTimer));
+    enemy.leaperStartX = enemy.x;
+    enemy.leaperStartZ = enemy.z;
+    enemy.leaperStepX = enemy.leaperVX * time;
+    enemy.leaperStepZ = enemy.leaperVZ * time;
+    const nextX = enemy.x + enemy.leaperStepX;
+    const nextZ = enemy.z + enemy.leaperStepZ;
+    // Probe at floor level: even mid-lunge the leaper must strike a seal or wall, not pass over it.
+    if (enemy.leaperStepX && !isArenaBarrierAt(nextX, enemy.leaperGroundY, enemy.z)) {
+      motion.vx = enemy.leaperStepX / dt;
+    }
+    if (enemy.leaperStepZ && !isArenaBarrierAt(motion.vx ? nextX : enemy.x, enemy.leaperGroundY, nextZ)) {
+      motion.vz = enemy.leaperStepZ / dt;
+    }
+  },
+
+  step(enemy, target, dt, groundY, dist, blocked) {
+    if (enemy.jumpState !== 'lunge') ashMobGround(enemy, groundY, dt);
+    if (enemy.jumpState !== 'idle') enemy.jumpTimer += dt;
+    switch (enemy.jumpState) {
+      case 'idle':
+        if (enemy.attackCooldown > 0 || Math.abs(target.y - enemy.y) > 2.1) break;
+        if (dist <= ASH_LEAPER_SLASH_RANGE) {
+          ashLeaperAim(enemy, target, 0);
+          enemy.jumpState = 'slashTell';
+          enemy.jumpTimer = 0;
+          enemy.attackPose = -0.05;
+        } else if (dist < 8 && groundY > state.lavaY + 0.3) {
+          ashLeaperAim(enemy, target, dist);
+          enemy.jumpState = 'spring';
+          enemy.jumpTimer = 0;
+          enemy.jumpPose = -0.05;
+          ashLeaperMarkLanding(enemy, groundY, ASH_LEAPER_FLIGHT_TIME);
+        }
+        break;
+      case 'spring': {
+        const k = Math.min(1, enemy.jumpTimer / 0.44);
+        enemy.jumpPose = -k;
+        if (k < 1) break;
+        enemy.jumpState = 'lunge';
+        enemy.jumpTimer = 0;
+        enemy.leaperGroundY = groundY;
+        enemy.leaperStartY = enemy.y;
+        enemy.leaperDuration = ASH_LEAPER_FLIGHT_TIME;
+        enemy.leaperRebounded = false;
+        spawnSparkBurst(enemy.x, enemy.y + 0.8, enemy.z, 11, 'takeoff');
+        ashLeaperMarkLanding(enemy, groundY, ASH_LEAPER_FLIGHT_TIME);
+        break;
+      }
+      case 'lunge': {
+        // The common ground probe is throttled when a target retreats out of melee range.
+        if (dist >= 15) enemy.groundY = groundY = getGroundHeightAt(enemy.x, enemy.leaperGroundY, enemy.z);
+        let hitX = Math.abs(enemy.x - enemy.leaperStartX - enemy.leaperStepX) > 0.001;
+        let hitZ = Math.abs(enemy.z - enemy.leaperStartZ - enemy.leaperStepZ) > 0.001;
+        if (groundY <= state.lavaY + 0.3 || Math.abs(groundY - enemy.leaperGroundY) > 0.75) {
+          // A lunge also respects unsupported edges on ordinary floors with no course tile check.
+          enemy.x = enemy.leaperStartX;
+          enemy.z = enemy.leaperStartZ;
+          enemy.groundY = groundY = enemy.leaperGroundY;
+          hitX = hitZ = true;
+        }
+        enemy.leaperGroundY = groundY;
+        if (blocked || hitX || hitZ) {
+          if (!enemy.leaperRebounded) {
+            enemy.leaperRebounded = true;
+            if (!hitX && !hitZ) hitX = hitZ = true;
+            enemy.leaperVX *= hitX ? -0.72 : 0.72;
+            enemy.leaperVZ *= hitZ ? -0.72 : 0.72;
+            enemy.facingYaw = Math.atan2(enemy.leaperVX, enemy.leaperVZ);
+            enemy.leaperStartY = Math.max(enemy.y, groundY);
+            enemy.leaperDuration = 0.36;
+            enemy.jumpTimer = 0;
+            spawnSparkBurst(enemy.x, enemy.y + 0.42, enemy.z, 14, 'fire');
+            spawnSlagBurst(enemy.x, groundY, enemy.z, 4, 0.52);
+            ashLeaperMarkLanding(enemy, groundY, enemy.leaperDuration);
+          } else {
+            // One rebound per lunge keeps corners from trapping the leaper in a bounce loop.
+            enemy.leaperVX = enemy.leaperVZ = 0;
+          }
+        }
+        const k = Math.min(1, enemy.jumpTimer / enemy.leaperDuration);
+        const height = enemy.leaperRebounded ? 0.55 : 1.42;
+        enemy.y = Math.max(groundY, enemy.leaperStartY + (groundY - enemy.leaperStartY) * k + 4 * height * k * (1 - k));
+        enemy.jumpPose = Math.max(0.25, 1 - 1.15 * k);
+        if (k === 1) ashLeaperLand(enemy, groundY, dist);
+        break;
+      }
+      case 'slashTell': {
+        const k = Math.min(1, enemy.jumpTimer / 0.38);
+        enemy.attackPose = -k;
+        if (k < 1) break;
+        enemy.jumpState = 'slash';
+        enemy.jumpTimer = 0;
+        enemy.attackPose = 1;
+        enemy.attackCooldown = 1.26;
+        const ux = Math.sin(enemy.facingYaw);
+        const uz = Math.cos(enemy.facingYaw);
+        const cone = Math.cos(ASH_LEAPER_SLASH_ANGLE);
+        for (const unit of getLivingPlayers()) {
+          const dx = unit.x - enemy.x;
+          const dz = unit.z - enemy.z;
+          const distance = Math.hypot(dx, dz);
+          if (distance <= ASH_LEAPER_SLASH_RANGE && dx * ux + dz * uz >= distance * cone &&
+              Math.abs(unit.y - enemy.y) < 1.55 &&
+              !isArenaBarrierAt(enemy.x + dx * 0.5, enemy.y, enemy.z + dz * 0.5)) {
+            ashMobHit(enemy, unit, 11);
+          }
+        }
+        spawnSparkBurst(enemy.x + ux * 1.1, enemy.y + 0.38, enemy.z + uz * 1.1, 10, 'fire');
+        break;
+      }
+      case 'slash':
+        enemy.attackPose = Math.max(0, 1 - enemy.jumpTimer / 0.34);
+        if (enemy.attackPose === 0) {
+          enemy.jumpState = 'idle';
+          enemy.facingYaw = undefined;
+        }
+        break;
+      case 'land':
+        enemy.jumpPose = -0.88 * Math.max(0, 1 - enemy.jumpTimer / 0.43);
+        if (enemy.jumpTimer >= 0.43) {
+          enemy.jumpState = 'idle';
+          enemy.facingYaw = undefined;
+        }
+        break;
+    }
+  },
+
+  die(enemy) {
+    spawnSlagBurst(enemy.x, enemy.y, enemy.z, 13, 0.83);
+    spawnSparkBurst(enemy.x, enemy.y + 0.38, enemy.z, 29, 'fire');
+    spawnSmokePuff(enemy.x, enemy.y, enemy.z, 8);
+    spawnWaveRingEffect(enemy.x, enemy.y, enemy.z, 1.45, 0xff5b26);
+  }
+};

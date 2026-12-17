@@ -143,3 +143,73 @@ function formatTime(totalSeconds) {
   const seconds = String(totalSeconds % 60 | 0).padStart(2, '0');
   return `${minutes}:${seconds}`;
 }
+
+/* ==========================================================================
+   3D-рельеф: детерминированный value noise + fBm (CPU-версия шума для
+   генератора террас/кратеров/зиккуратов — тот же принцип, что valueNoise
+   в GLSL-шейдерах башни, чтобы рельеф и текстуры «родственно» выглядели)
+   ========================================================================== */
+
+/**
+ * Детерминированный хеш целочисленной 2D-точки в [0, 1).
+ * @param {number} ix
+ * @param {number} iz
+ * @param {number} seed
+ * @returns {number}
+ */
+function hash2D(ix, iz, seed) {
+  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Билинейный value noise с гладкой интерполяцией (smoothstep) в диапазоне [0, 1).
+ * @param {number} x
+ * @param {number} z
+ * @param {number} seed
+ * @returns {number}
+ */
+function valueNoise2D(x, z, seed) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = smoothStep(x - ix);
+  const fz = smoothStep(z - iz);
+  const a = hash2D(ix, iz, seed);
+  const b = hash2D(ix + 1, iz, seed);
+  const c = hash2D(ix, iz + 1, seed);
+  const d = hash2D(ix + 1, iz + 1, seed);
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
+}
+
+/**
+ * Фрактальный шум (fBm) на базе valueNoise2D, результат в диапазоне [0, 1).
+ * @param {number} x
+ * @param {number} z
+ * @param {number} seed
+ * @param {number} octaves
+ * @param {number} lacunarity
+ * @param {number} gain
+ * @returns {number}
+ */
+function fbm2D(x, z, seed, octaves = 3, lacunarity = 2.03, gain = 0.5) {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += valueNoise2D(x * freq, z * freq, seed + o * 1013) * amp;
+    norm += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+  return sum / (norm || 1);
+}
+
+/**
+ * Ограничение значения в диапазон [min, max].
+ */
+function clampNum(v, min, max) {
+  return v < min ? min : v > max ? max : v;
+}

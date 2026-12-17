@@ -62,9 +62,12 @@ function gameLoop(timestamp) {
       }
     }
     if (!state.isGameOver) {
+      // 12 м и дальше — фоновый уровень; у поверхности гул самый сильный.
+      soundEngine.updateLavaProximity((state.player.y - state.lavaY) / 12);
       renderGameFrame(frameDelta);
     }
   } else {
+    soundEngine.updateLavaProximity(1);
     const menuTime = timestamp * 0.001;
     playerMesh.visible = false;
     playerFireballInstancedMesh.count = 0;
@@ -79,27 +82,39 @@ function gameLoop(timestamp) {
     pickupInstancedMesh.count = 0;
     healPickupInstancedMesh.count = 0;
     goldPickupInstancedMesh.count = 0;
+    if (typeof resetSwarmInstancedMeshes === 'function') {
+      resetSwarmInstancedMeshes();
+    }
     lavaMesh.position.y = -4.5;
     lavaLight.position.set(0, 6, 0);
+
+    // Плавный переход предпросмотра Бури в меню
+    const targetMenuStorm = window.menuStormPreviewActive ? 1.0 : 0.0;
+    window.menuStormPreviewFactor =
+      (window.menuStormPreviewFactor || 0) +
+      (targetMenuStorm - (window.menuStormPreviewFactor || 0)) * Math.min(1, frameDelta * 2.5);
+
+    const menuOrbitR = (typeof TOWER_FLOOR_RADIUS !== 'undefined' ? TOWER_FLOOR_RADIUS : 28) * 0.82;
+    camera.position.set(
+      Math.sin(timestamp * 0.00022) * menuOrbitR,
+      16 + Math.sin(timestamp * 0.00015) * 6,
+      Math.cos(timestamp * 0.00022) * menuOrbitR
+    );
+    camera.lookAt(0, 11 + Math.sin(timestamp * 0.00015) * 3, 0);
 
     if (typeof updateEnvironmentVisuals === 'function') {
       updateEnvironmentVisuals(menuTime, frameDelta);
     }
+    if (typeof updateVfxStatusBanner === 'function') {
+      updateVfxStatusBanner();
+    }
 
-    dustParticles.rotation.y += frameDelta * 0.08;
-
-    camera.position.set(
-      Math.sin(timestamp * 0.00022) * 23,
-      16 + Math.sin(timestamp * 0.00015) * 6,
-      Math.cos(timestamp * 0.00022) * 23
-    );
-    camera.lookAt(0, 11 + Math.sin(timestamp * 0.00015) * 3, 0);
-    renderer.render(scene, camera);
+    renderSceneWithPostProcessing();
   }
 }
 
-applyTowerTheme(TOWERS[selectedTowerId] || TOWERS.ash);
-buildTower(hashString('lava' + getCurrentDateCode() + selectedTowerId));
+applyTowerTheme(TOWERS[getMenuTowerId()]);
+buildTower(hashString('lava' + getCurrentDateCode() + selectedTowerId), selectedPlayerCount, selectedCampaignModeId);
 
 // Прогрев шейдеров: компилируем мобов и боссов выбранной башни на старте
 (function prewarmShaders() {

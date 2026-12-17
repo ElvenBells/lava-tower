@@ -1,362 +1,281 @@
-/* ==========================================================================
-   Звуковой движок (src/audio/sound-engine.js):
-   1) Непрерывный фоновый процедурный эмбиент всех 3 башен, перенесённый из
-      референсных сцен:
-      - Пепельная башня: гул Великого Горна (броуновский шум + lowpass 115 Гц + LFO 0.18 Гц)
-      - Ледяная башня: завывание бездонного бурана (розовый шум + bandpass 340 Гц + LFO 0.16 Гц)
-      - Башня Пустоты: эфирный гул Границы Ничего (осцилляторы sawtooth 55 Гц + triangle 82.41 Гц + lowpass 190 Гц Q=4.5)
-   2) Многослойные процедурные звуковые эффекты игры (атака, попадание, урон,
-      прыжок, сбор лута, шипение лавовых луж, начало бури и т.д.), накладывающиеся
-      поверх фонового эмбиента башни с лимитером голосов.
-   ========================================================================== */
-
-let audioContext = null;
-const lastSoundTimeByType = {};
-const soundEngineState = {
-  activeVoices: 0,
-  maxVoices: 14,
-  minIntervalMs: 38,
-  muted: false,
-  currentTowerId: 'ash',
-  stormFactor: 0,
-  ambientStarted: false,
-  ambientNodes: null
+const TOWER_MUSIC = {
+  ash: 'ash.mp3',
+  ice: 'ice.mp3',
+  void: 'void.mp3'
 };
+const AUDIO_ASSETS = new URL('assets/', document.currentScript.src);
+const MUSIC_LEVEL = 0.60;
+const SFX_LEVEL = 0.60; // Общий уровень ударов, подсказок и звуков среды.
+const MUSIC_FADE_SECONDS = 1.25;
 
-/**
- * Таблица звуковых пресетов: [частота Гц, длительность с, форма волны, громкость]
- */
-const SOUND_PRESETS = {
-  hit: [240, 0.085, 'square', 0.065],
-  shoot: [540, 0.095, 'triangle', 0.055],
-  jump: [310, 0.13, 'sine', 0.055],
-  bounce: [190, 0.26, 'sine', 0.095],
-  pickup: [680, 0.19, 'sine', 0.085],
-  hurt: [115, 0.22, 'sawtooth', 0.095],
-  boom: [72, 0.42, 'sawtooth', 0.125],
-  win: [880, 0.62, 'triangle', 0.105],
-  roar: [54, 0.78, 'sawtooth', 0.14],
-  pound: [44, 0.56, 'sawtooth', 0.16],
-  shield: [890, 0.075, 'square', 0.04],
-  summon: [155, 0.36, 'triangle', 0.065],
-  geyser: [88, 0.5, 'sawtooth', 0.1],
-  lava_sizzle: [165, 0.14, 'sawtooth', 0.045],
-  storm: [64, 0.85, 'sawtooth', 0.11]
-};
+class TowerMusic {
+  #tracks = new Map();
+  #active = null;
+  #frame = 0;
+  #muted = false;
+  #volume;
 
-const DEFAULT_SOUND_PRESET = [440, 0.1, 'sine', 0.05];
-
-function getOrCreateAudioContext() {
-  if (!audioContext) {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (AudioContextClass) {
-      audioContext = new AudioContextClass();
-    }
+  constructor(percent) {
+    this.setVolume(percent);
   }
-  if (audioContext && audioContext.state === 'suspended') {
-    audioContext.resume().catch(() => {});
+
+  select(id) {
+    let track = this.#tracks.get(id);
+    if (!track) {
+      const audio = new Audio(new URL(TOWER_MUSIC[id], AUDIO_ASSETS).href);
+      audio.loop = true;
+      audio.volume = 0;
+      audio.muted = this.#muted;
+      track = { audio, level: 0 };
+      this.#tracks.set(id, track);
+      audio.addEventListener('playing', () => {
+        if (track === this.#active) this.#startFade();
+      });
+    }
+    cancelAnimationFrame(this.#frame);
+    this.#active = track;
+    if (!track.audio.paused && track.audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+      this.#startFade();
+    }
+    this.resume();
   }
-  return audioContext;
-}
 
-/**
- * Инициализирует все три ветки фонового эмбиента башен из референсных сцен
- * и плавно микширует активную башню.
- */
-function ensureTowerAmbientAudio() {
-  try {
-    const ctx = getOrCreateAudioContext();
-    if (!ctx) return;
-    if (soundEngineState.ambientStarted && soundEngineState.ambientNodes) {
-      syncTowerAmbientGains();
-      return;
-    }
+  resume() {
+    const audio = this.#active?.audio;
+    if (audio?.paused) audio.play().catch((error) => {
+      if (error.name !== 'AbortError' && error.name !== 'NotAllowedError') {
+        console.warn('Не удалось запустить музыку башни:', error);
+      }
+    });
+  }
 
-    // ---------------- 1. ПЕПЕЛЬНАЯ БАШНЯ (Гул Великого Горна из babylon_js_glsl.html) ----------------
-    const ashGain = ctx.createGain();
-    ashGain.gain.value = 0.0;
-    ashGain.connect(ctx.destination);
+  setMuted(muted) {
+    this.#muted = muted;
+    for (const { audio } of this.#tracks.values()) audio.muted = muted;
+  }
 
-    const ashBufferSize = ctx.sampleRate * 4;
-    const ashNoiseBuffer = ctx.createBuffer(1, ashBufferSize, ctx.sampleRate);
-    const ashOutput = ashNoiseBuffer.getChannelData(0);
-    let lastOut = 0.0;
-    for (let i = 0; i < ashBufferSize; i++) {
-      const white = Math.random() * 2 - 1;
-      ashOutput[i] = (lastOut + 0.02 * white) / 1.02;
-      lastOut = ashOutput[i];
-      ashOutput[i] *= 3.2;
-    }
+  setVolume(percent) {
+    this.#volume = MUSIC_LEVEL * percent / 100;
+    for (const { audio, level } of this.#tracks.values()) audio.volume = level * this.#volume;
+  }
 
-    const ashNoise = ctx.createBufferSource();
-    ashNoise.buffer = ashNoiseBuffer;
-    ashNoise.loop = true;
-
-    const ashLowpass = ctx.createBiquadFilter();
-    ashLowpass.type = 'lowpass';
-    ashLowpass.frequency.value = 115;
-
-    const ashLfo = ctx.createOscillator();
-    ashLfo.frequency.value = 0.18;
-    const ashLfoGain = ctx.createGain();
-    ashLfoGain.gain.value = 45;
-    ashLfo.connect(ashLfoGain);
-    ashLfoGain.connect(ashLowpass.frequency);
-    ashLfo.start();
-
-    ashNoise.connect(ashLowpass);
-    ashLowpass.connect(ashGain);
-    ashNoise.start();
-
-    // ---------------- 2. ЛЕДЯНАЯ БАШНЯ (Завывание ледяного бурана из babylon_js.html) ----------------
-    const iceGain = ctx.createGain();
-    iceGain.gain.value = 0.0;
-    iceGain.connect(ctx.destination);
-
-    const iceBufferSize = ctx.sampleRate * 3;
-    const iceNoiseBuffer = ctx.createBuffer(1, iceBufferSize, ctx.sampleRate);
-    const iceOutput = iceNoiseBuffer.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < iceBufferSize; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.950 * b2 + white * 0.048;
-      iceOutput[i] = (b0 + b1 + b2 + white * 0.02) * 0.35;
-    }
-
-    const iceNoise = ctx.createBufferSource();
-    iceNoise.buffer = iceNoiseBuffer;
-    iceNoise.loop = true;
-
-    const iceBandpass = ctx.createBiquadFilter();
-    iceBandpass.type = 'bandpass';
-    iceBandpass.frequency.value = 340;
-    iceBandpass.Q.value = 2.8;
-
-    const iceLfo = ctx.createOscillator();
-    iceLfo.type = 'sine';
-    iceLfo.frequency.value = 0.16;
-    const iceLfoGain = ctx.createGain();
-    iceLfoGain.gain.value = 180;
-    iceLfo.connect(iceLfoGain);
-    iceLfoGain.connect(iceBandpass.frequency);
-    iceLfo.start();
-
-    iceNoise.connect(iceBandpass);
-    iceBandpass.connect(iceGain);
-    iceNoise.start();
-
-    // ---------------- 3. БАШНЯ ПУСТОТЫ (Эфирный гул Пустоты из babylon_js_environment.html) ----------------
-    const voidGain = ctx.createGain();
-    voidGain.gain.value = 0.0;
-    voidGain.connect(ctx.destination);
-
-    const voidOsc1 = ctx.createOscillator();
-    const voidOsc2 = ctx.createOscillator();
-    const voidFilter = ctx.createBiquadFilter();
-
-    voidOsc1.type = 'sawtooth';
-    voidOsc1.frequency.value = 55.0;
-    voidOsc2.type = 'triangle';
-    voidOsc2.frequency.value = 82.41;
-
-    voidFilter.type = 'lowpass';
-    voidFilter.frequency.value = 190;
-    voidFilter.Q.value = 4.5;
-
-    const voidLfo = ctx.createOscillator();
-    voidLfo.type = 'sine';
-    voidLfo.frequency.value = 0.22;
-    const voidLfoGain = ctx.createGain();
-    voidLfoGain.gain.value = 38;
-    voidLfo.connect(voidLfoGain);
-    voidLfoGain.connect(voidFilter.frequency);
-    voidLfo.start();
-
-    voidOsc1.connect(voidFilter);
-    voidOsc2.connect(voidFilter);
-    voidFilter.connect(voidGain);
-
-    voidOsc1.start();
-    voidOsc2.start();
-
-    soundEngineState.ambientNodes = {
-      ashGain,
-      ashLowpass,
-      iceGain,
-      iceBandpass,
-      voidGain,
-      voidFilter,
-      voidOsc1,
-      voidOsc2
+  #startFade() {
+    cancelAnimationFrame(this.#frame);
+    const incoming = this.#active;
+    const levels = Array.from(this.#tracks.values(), (track) => [track, track.level ** 2]);
+    let start;
+    const tick = (now) => {
+      // Не гасим прежнюю тему, пока браузер буферизует новую.
+      if (incoming.audio.seeking || incoming.audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
+      // Мощности дорожек складываются: при переходе не проваливается громкость.
+      start ??= now;
+      const progress = Math.min(1, (now - start) / (MUSIC_FADE_SECONDS * 1000));
+      for (const [track, initial] of levels) {
+        const target = track === incoming ? 1 : 0;
+        track.level = Math.sqrt(initial * (1 - progress) + target * progress);
+        track.audio.volume = track.level * this.#volume;
+        if (progress === 1 && !target && !track.audio.paused) {
+          track.audio.pause();
+          track.audio.currentTime = 0;
+        }
+      }
+      if (progress < 1) this.#frame = requestAnimationFrame(tick);
     };
-    soundEngineState.ambientStarted = true;
-    syncTowerAmbientGains();
-  } catch (err) {
-    // Игнорируем ограничения автозапуска до первого клика
+    this.#frame = requestAnimationFrame(tick);
   }
 }
 
-function syncTowerAmbientGains() {
-  if (!audioContext || !soundEngineState.ambientNodes) return;
-  const nodes = soundEngineState.ambientNodes;
-  const now = audioContext.currentTime;
-  const muted = soundEngineState.muted;
-  const towerId = soundEngineState.currentTowerId || 'ash';
-  const storm = Math.max(0, Math.min(1, soundEngineState.stormFactor || 0));
+class SoundEngine {
+  #music;
+  #context;
+  #master;
+  #effectsVolume;
+  #sprite;
+  #hazardGain;
+  #hazard;
+  #started = false;
+  #towerId = 'ash';
+  #distance = 1;
+  #storm = 0;
+  #muted = false;
+  #activeEffects = 0;
+  #lastEffectTime = Object.create(null);
 
-  const targetAsh = !muted && towerId === 'ash' ? 0.26 + storm * 0.14 : 0.0;
-  const targetIce = !muted && towerId === 'ice' ? 0.18 + storm * 0.14 : 0.0;
-  const targetVoid = !muted && towerId === 'void' ? 0.16 + storm * 0.11 : 0.0;
+  constructor({ music, effects }) {
+    this.#music = new TowerMusic(music);
+    this.setEffectsVolume(effects);
+    // Capture: кнопка запуска может тут же выбрать другую башню и сыграть эффект.
+    window.addEventListener('click', (event) => {
+      if (!event.isTrusted) return;
+      if (!this.#started) {
+        this.#started = true;
+        this.#music.select(this.#towerId);
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) this.#buildGraph(new AudioContextClass());
+      } else {
+        this.#music.resume();
+      }
+      if (this.#context?.state === 'suspended') {
+        this.#context.resume().catch((error) => console.warn('Не удалось включить эффекты:', error));
+      }
+    }, { capture: true, passive: true });
+  }
 
-  nodes.ashGain.gain.setTargetAtTime(targetAsh, now, 0.35);
-  nodes.iceGain.gain.setTargetAtTime(targetIce, now, 0.35);
-  nodes.voidGain.gain.setTargetAtTime(targetVoid, now, 0.35);
+  setTowerAmbience(towerId) {
+    if (!Object.hasOwn(TOWER_MUSIC, towerId) || towerId === this.#towerId) return;
+    this.#towerId = towerId;
+    if (this.#started) this.#music.select(towerId);
+    if (this.#sprite) this.#switchHazard();
+  }
 
-  // Во время бури частота среза фильтров повышается, усиливая мощь гула/ветра/аномалии
-  nodes.ashLowpass.frequency.setTargetAtTime(115 + storm * 85, now, 0.25);
-  nodes.iceBandpass.frequency.setTargetAtTime(340 + storm * 210, now, 0.25);
-  nodes.voidFilter.frequency.setTargetAtTime(190 + storm * 165, now, 0.25);
+  /** Нормированная дистанция: 0 — у поверхности, 1 — далеко. */
+  updateLavaProximity(distance) {
+    const next = Math.round(Math.max(0, Math.min(1, distance)) * 64) / 64;
+    if (next === this.#distance) return;
+    this.#distance = next;
+    this.#updateHazard();
+  }
+
+  updateStormIntensity(intensity) {
+    const next = Math.round(Math.max(0, Math.min(1, intensity)) * 32) / 32;
+    if (next === this.#storm) return;
+    this.#storm = next;
+    this.#updateHazard();
+  }
+
+  setMuted(muted) {
+    this.#muted = muted;
+    this.#music.setMuted(muted);
+    this.#applyEffectsVolume();
+  }
+
+  setMusicVolume(percent) {
+    this.#music.setVolume(percent);
+  }
+
+  setEffectsVolume(percent) {
+    this.#effectsVolume = SFX_LEVEL * percent / 100;
+    this.#applyEffectsVolume();
+  }
+
+  #applyEffectsVolume() {
+    if (this.#context) {
+      this.#master.gain.setTargetAtTime(this.#muted ? 0 : this.#effectsVolume, this.#context.currentTime, 0.035);
+    }
+  }
+
+  playAttackSwing() { this.playPreset('swing'); }
+  playHitEnemy(isHeavy = false) { this.playPreset(isHeavy ? 'heavyHit' : 'hit'); }
+  playRuneCast() { this.playPreset('rune'); }
+  playLavaBurst() { this.playPreset('lavaBurst'); }
+
+  playPreset(name) {
+    if (!this.#sprite || this.#muted || this.#activeEffects >= 14 || !Object.hasOwn(SFX_CUES, name)) return;
+    const [offset, duration, level, interval, spread] = SFX_CUES[name];
+    const now = this.#context.currentTime;
+    if (now - (this.#lastEffectTime[name] ?? -Infinity) < interval) return;
+    this.#lastEffectTime[name] = now;
+    this.#activeEffects++;
+
+    const source = this.#source();
+    source.playbackRate.value = 1 + (Math.random() * 2 - 1) * spread;
+    const gain = this.#context.createGain();
+    gain.gain.value = level;
+    source.connect(gain).connect(this.#master);
+    source.onended = () => {
+      gain.disconnect();
+      this.#activeEffects--;
+    };
+    source.start(now, offset, duration);
+  }
+
+  #source() {
+    const source = this.#context.createBufferSource();
+    source.buffer = this.#sprite;
+    return source;
+  }
+
+  #buildGraph(context) {
+    this.#context = context;
+    this.#master = context.createGain();
+    this.#master.gain.value = this.#muted ? 0 : this.#effectsVolume;
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -13;
+    limiter.ratio.value = 10;
+    this.#master.connect(limiter).connect(context.destination);
+    this.#hazardGain = context.createGain();
+    this.#hazardGain.gain.value = 0;
+    this.#hazardGain.connect(this.#master);
+
+    // Inline-спрайт декодируется и при file://; музыка отдельно стримится с диска.
+    const bytes = Uint8Array.from(atob(SFX_SPRITE), (character) => character.charCodeAt(0));
+    context.decodeAudioData(bytes.buffer).then((buffer) => {
+      this.#sprite = buffer;
+      this.#switchHazard();
+    }).catch((error) => console.warn('Не удалось загрузить звуковые эффекты:', error));
+  }
+
+  #switchHazard() {
+    const now = this.#context.currentTime;
+    if (this.#hazard) {
+      const { source, gain } = this.#hazard;
+      gain.gain.setTargetAtTime(0, now, 0.12);
+      source.stop(now + 0.7);
+    }
+    const [offset, duration] = SFX_CUES[this.#towerId];
+    const source = this.#source();
+    const gain = this.#context.createGain();
+    gain.gain.value = 0;
+    source.loop = true;
+    source.loopStart = offset;
+    source.loopEnd = offset + duration;
+    source.connect(gain).connect(this.#hazardGain);
+    source.onended = () => gain.disconnect();
+    source.start(now, offset);
+    gain.gain.setTargetAtTime(1, now, 0.12);
+    this.#hazard = { source, gain };
+    this.#updateHazard();
+  }
+
+  #updateHazard() {
+    if (!this.#hazardGain) return;
+    const pressure = (1 - this.#distance) ** 2;
+    this.#hazardGain.gain.setTargetAtTime(0.035 + 0.46 * pressure + 0.27 * this.#storm, this.#context.currentTime, 0.18);
+  }
 }
 
-/**
- * Переключает фоновый эмбиент на выбранную башню ('ash' | 'ice' | 'void').
- * @param {string} towerId
- */
-function setTowerAmbientTheme(towerId) {
-  if (towerId) {
-    soundEngineState.currentTowerId = towerId;
-  }
-  if (soundEngineState.ambientStarted) {
-    syncTowerAmbientGains();
-  }
+const savedAudioVolumes = storage.get('lt_audio_volumes');
+const restoreAudioVolume = (value) => Number.isInteger(value) ? clampNum(value, 0, 100) : 100;
+const gameAudioVolumes = {
+  music: restoreAudioVolume(savedAudioVolumes?.music),
+  effects: restoreAudioVolume(savedAudioVolumes?.effects)
+};
+let isAudioMuted = false;
+const soundEngine = new SoundEngine(gameAudioVolumes);
+
+function setGameAudioVolume(channel, percent) {
+  gameAudioVolumes[channel] = percent;
+  if (channel === 'music') soundEngine.setMusicVolume(percent);
+  else soundEngine.setEffectsVolume(percent);
 }
 
-/**
- * Плавно модулирует фоновый звук башни во время периодической Бури (0..1).
- * @param {number} stormFactor
- */
-function setTowerStormAudioFactor(stormFactor) {
-  const clamped = Math.max(0, Math.min(1, +stormFactor || 0));
-  if (Math.abs(clamped - soundEngineState.stormFactor) < 0.02) return;
-  soundEngineState.stormFactor = clamped;
-  if (soundEngineState.ambientStarted) {
-    syncTowerAmbientGains();
-  }
+function saveGameAudioVolumes() {
+  storage.set('lt_audio_volumes', gameAudioVolumes);
 }
 
 function toggleGameAudioMute() {
-  soundEngineState.muted = !soundEngineState.muted;
-  ensureTowerAmbientAudio();
-  syncTowerAmbientGains();
-  return soundEngineState.muted;
-}
-
-function isGameAudioMuted() {
-  return soundEngineState.muted;
-}
-
-// Автоматическая разблокировка фонового эмбиента башни при первом действии игрока
-['pointerdown', 'keydown', 'mousedown', 'touchstart'].forEach((evtName) => {
-  window.addEventListener(
-    evtName,
-    () => {
-      ensureTowerAmbientAudio();
-    },
-    { passive: true }
-  );
-});
-
-/**
- * Воспроизводит процедурный звуковой эффект поверх фонового эмбиента башни.
- * @param {string} soundName
- */
-function playSound(soundName) {
-  try {
-    ensureTowerAmbientAudio();
-    if (soundEngineState.muted) return;
-
-    const preset = SOUND_PRESETS[soundName] || DEFAULT_SOUND_PRESET;
-    const [frequency, duration, waveType, volume] = preset;
-
-    const now = window.performance && performance.now ? performance.now() : Date.now();
-    const minInterval = soundName === 'lava_sizzle' ? 180 : soundEngineState.minIntervalMs;
-    if (
-      lastSoundTimeByType[soundName] !== undefined &&
-      now - lastSoundTimeByType[soundName] < minInterval
-    ) {
-      return;
-    }
-    if (soundEngineState.activeVoices >= soundEngineState.maxVoices) {
-      return;
-    }
-
-    lastSoundTimeByType[soundName] = now;
-    soundEngineState.activeVoices++;
-    setTimeout(() => {
-      soundEngineState.activeVoices = Math.max(0, soundEngineState.activeVoices - 1);
-    }, duration * 1000 + 35);
-
-    const ctx = getOrCreateAudioContext();
-    if (!ctx) return;
-    const currentTime = ctx.currentTime;
-
-    const oscillator = ctx.createOscillator();
-    const gainNode = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-
-    oscillator.type = waveType;
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(4800, frequency * 4.5), currentTime);
-
-    if (soundName === 'pickup' || soundName === 'win') {
-      oscillator.frequency.setValueAtTime(frequency * 0.85, currentTime);
-      oscillator.frequency.exponentialRampToValueAtTime(frequency * 1.45, currentTime + duration * 0.65);
-    } else if (soundName === 'jump' || soundName === 'bounce') {
-      oscillator.frequency.setValueAtTime(frequency * 0.75, currentTime);
-      oscillator.frequency.exponentialRampToValueAtTime(frequency * 1.35, currentTime + duration);
-    } else if (soundName === 'storm') {
-      oscillator.frequency.setValueAtTime(frequency * 1.2, currentTime);
-      oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.55, currentTime + duration);
-      filter.frequency.setValueAtTime(360, currentTime);
-    } else {
-      oscillator.frequency.setValueAtTime(frequency, currentTime);
-      oscillator.frequency.exponentialRampToValueAtTime(
-        Math.max(24, frequency * 0.38),
-        currentTime + duration
-      );
-    }
-
-    gainNode.gain.setValueAtTime(0.001, currentTime);
-    gainNode.gain.linearRampToValueAtTime(volume, currentTime + Math.min(0.015, duration * 0.2));
-    gainNode.gain.exponentialRampToValueAtTime(0.0008, currentTime + duration);
-
-    oscillator.connect(filter);
-    filter.connect(gainNode);
-    gainNode.connect(ctx.destination);
-
-    oscillator.start(currentTime);
-    oscillator.stop(currentTime + duration);
-
-    // Дополнительный суб-гармонический или кристаллический обертон для выразительности SFX
-    if (soundName === 'boom' || soundName === 'pound' || soundName === 'hurt' || soundName === 'pickup') {
-      const subOsc = ctx.createOscillator();
-      const subGain = ctx.createGain();
-      subOsc.type = soundName === 'pickup' ? 'triangle' : 'sine';
-      const subFreq = soundName === 'pickup' ? frequency * 1.5 : frequency * 0.5;
-      subOsc.frequency.setValueAtTime(subFreq, currentTime);
-      subOsc.frequency.exponentialRampToValueAtTime(
-        soundName === 'pickup' ? subFreq * 1.25 : Math.max(20, subFreq * 0.45),
-        currentTime + duration
-      );
-      subGain.gain.setValueAtTime(volume * 0.55, currentTime);
-      subGain.gain.exponentialRampToValueAtTime(0.0008, currentTime + duration);
-      subOsc.connect(subGain).connect(ctx.destination);
-      subOsc.start(currentTime);
-      subOsc.stop(currentTime + duration);
-    }
-  } catch (err) {
-    // Игнорируем ошибки автовоспроизведения до первого клика пользователя
+  isAudioMuted = !isAudioMuted;
+  soundEngine.setMuted(isAudioMuted);
+  const btn = document.getElementById('audioToggleBtn');
+  if (btn) {
+    btn.textContent = isAudioMuted ? '🔇 Звук: Выкл' : '🔊 Звук: Вкл';
+    btn.classList.toggle('muted', isAudioMuted);
   }
+  return !isAudioMuted;
 }
+
+function playSound(soundName) {
+  soundEngine.playPreset(soundName);
+}
+
+window.toggleGameAudioMute = toggleGameAudioMute;

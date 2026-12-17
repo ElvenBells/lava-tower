@@ -2,32 +2,53 @@
    Фабрика и объектный пул мешей мобов и боссов с поддержкой 3 башен:
    - 12 типов обычных мобов (4 роли × 3 башни: 'ash', 'ice', 'void')
    - 9 уникальных боссов (3 тира × 3 башни)
+   - Единый THREE.InstancedMesh для мелких мобов роя (type === 's', до 400 врагов)
    ========================================================================== */
 
-const PROTOTYPE_VARIANTS = 2;
-const ENEMY_PROTOTYPES = {
-  ash: { s: [], r: null, l: [], t: [] },
-  ice: { s: [], r: null, l: [], t: [] },
-  void: { s: [], r: null, l: [], t: [] }
-};
+const MAX_ENEMIES_LIMIT = 400;
+const ENEMY_PROTOTYPES = {};
 
 for (const towerId of ['ash', 'ice', 'void']) {
-  for (let v = 0; v < PROTOTYPE_VARIANTS; v++) {
-    ENEMY_PROTOTYPES[towerId].s.push(buildOgarekPrototype(towerId));
-    ENEMY_PROTOTYPES[towerId].l.push(buildLeaperPrototype(towerId));
-    ENEMY_PROTOTYPES[towerId].t.push(buildGuardPrototype(towerId));
+  ENEMY_PROTOTYPES[towerId] = {};
+  for (const type of ['s', 'r', 'l', 't']) {
+    ENEMY_PROTOTYPES[towerId][type] = buildEnemyPrototype(towerId, type);
   }
-  ENEMY_PROTOTYPES[towerId].r = buildShypPrototype(towerId);
+}
+
+// Единый пул THREE.InstancedMesh для мелких мобов роя (type === 's') по примеру блоков башни
+const swarmInstancedMeshByBiome = {};
+const _swarmInitColor = new THREE.Color(0xffffff);
+
+for (const towerId of ['ash', 'ice', 'void']) {
+  const instMesh = new THREE.InstancedMesh(
+    ENEMY_PROTOTYPES[towerId].s.geo, createSwarmMaterial(towerId), MAX_ENEMIES_LIMIT
+  );
+  instMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  instMesh.frustumCulled = false;
+  for (let i = 0; i < MAX_ENEMIES_LIMIT; i++) {
+    instMesh.setColorAt(i, _swarmInitColor);
+  }
+  instMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  instMesh.count = 0;
+  scene.add(instMesh);
+  swarmInstancedMeshByBiome[towerId] = instMesh;
+}
+
+function resetSwarmInstancedMeshes() {
+  for (const towerId of ['ash', 'ice', 'void']) {
+    const im = swarmInstancedMeshByBiome[towerId];
+    if (im) {
+      im.count = 0;
+    }
+  }
 }
 
 const mobPool = {};
-const mobCreatedCount = {};
 const bossPool = {};
 
 for (const towerId of ['ash', 'ice', 'void']) {
   for (const type of ['s', 'r', 'l', 't']) {
     mobPool[`${towerId}_${type}`] = [];
-    mobCreatedCount[`${towerId}_${type}`] = 0;
   }
   for (const bkind of ['golem', 'womb', 'koloss']) {
     bossPool[`${towerId}_${bkind}`] = [];
@@ -45,29 +66,44 @@ function getActiveTowerIdForFactory(explicitTowerId) {
   return 'ash';
 }
 
+// Тушевые края и мелкая штриховка в координатах модели. Не требуют второго прохода.
+function shadeBossArmor(shader) {
+  shader.uniforms.armorExposure = { value: this.userData.armorExposure };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vInkPosition;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInkPosition = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vInkPosition;\nuniform float armorExposure;')
+    .replace('#include <tonemapping_fragment>', `
+      float facing = abs(dot(normal, normalize(vViewPosition)));
+      float stroke = dot(vInkPosition, vec3(79., 108., 37.));
+      float hatch = smoothstep(.55, .95, sin(stroke)) * (1. - smoothstep(1., 3., fwidth(stroke)));
+      float edge = smoothstep(.08, .45, facing);
+      vec3 ink = gl_FragColor.rgb * armorExposure;
+      gl_FragColor.rgb = ink * mix(.16, 1., edge) * (1. - .26 * hatch * (1. - facing));
+      #include <tonemapping_fragment>`);
+}
+
 function createBossInstanceByKind(bossKind, towerId) {
-  if (bossKind === 'womb') return createWombInstance(towerId);
-  if (bossKind === 'koloss') return createKolossInstance(towerId);
-  return createGolemInstance(towerId);
+  const root = bossKind === 'womb' ? createWombInstance(towerId)
+    : bossKind === 'koloss' ? createKolossInstance(towerId) : createGolemInstance(towerId);
+  root.traverse(obj => {
+    const mat = obj.material;
+    if (mat?.isMeshStandardMaterial && !mat.transparent && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) {
+      // На снегу рассеянный свет иначе выбеливает и металл, и лёд.
+      mat.userData.armorExposure = !mat.vertexColors ? 1 : towerId === 'ice' ? 0.42 : towerId === 'ash' ? 0.58 : 0.86;
+      mat.onBeforeCompile = shadeBossArmor;
+    }
+  });
+  return root;
 }
 
 const MobFactory = {
   create(type, bossKind, explicitTowerId) {
     const towerId = getActiveTowerIdForFactory(explicitTowerId);
-    const key = `${towerId}_${type}`;
-    const protos = ENEMY_PROTOTYPES[towerId] || ENEMY_PROTOTYPES.ash;
-
-    if (type === 's') {
-      return createOgarekInstance(protos.s[mobCreatedCount[key]++ % PROTOTYPE_VARIANTS]);
-    }
-    if (type === 'r') {
-      return createShypInstance(protos.r);
-    }
-    if (type === 'l') {
-      return createLeaperInstance(protos.l[mobCreatedCount[key]++ % PROTOTYPE_VARIANTS]);
-    }
-    if (type === 't') {
-      return createGuardInstance(protos.t[mobCreatedCount[key]++ % PROTOTYPE_VARIANTS]);
+    if (type !== 'b') {
+      const proto = ENEMY_PROTOTYPES[towerId][type];
+      return type === 's' ? createSwarmInstance(proto.geo, towerId) : createEnemyInstance(proto);
     }
     return createBossInstanceByKind(bossKind || 'golem', towerId);
   },
@@ -98,81 +134,17 @@ const MobFactory = {
       lodObj.visible = true;
     }
 
-    if (type === 's') {
-      ud.chunksPhase = Math.random() * Math.PI * 2;
-      for (const piece of ud.debris) {
-        const pieceData = piece.userData;
-        pieceData.angle = Math.random() * Math.PI * 2;
-        pieceData.radius = 1.7 + Math.random() * 0.7;
-        pieceData.height = 0.6 + Math.random() * 1.1;
-        pieceData.speed = 0.4 + Math.random() * 0.5;
-        piece.scale.setScalar(0.7 + Math.random() * 0.6);
-      }
-      ud.eyeMatO.color.copy(ud.eyeBaseO);
-      ud.eyeMatI.color.copy(ud.eyeBaseI);
-      ud.haloMat.opacity = 0.9;
-    } else if (type === 'r') {
-      for (const shard of ud.shards) {
-        const shardData = shard.userData;
-        shardData.angle = Math.random() * Math.PI * 2;
-        shardData.phase = Math.random() * Math.PI * 2;
-        shardData.radius = 1.65 + Math.random() * 0.55;
-        shardData.speed = 0.45 + Math.random() * 0.4;
-      }
-      for (const sd of ud.stData) {
-        sd.radius = 0.12 + Math.random() * 0.48;
-        sd.theta = Math.random() * Math.PI * 2;
-        sd.y = (Math.random() - 0.5) * 1.6;
-      }
-      ud.shellMat.opacity = towerId === 'ice' ? 0.68 : 0.56;
-      ud.edgesMat.opacity = 0.65;
-      ud.shellMat.emissiveIntensity = 0.65;
+    if (ud.animate) ud.animate(ud.joints, MOB_IDLE_POSE);
+
+    if (type === 'r') {
+      ud.shield.visible = false;
+      ud.glow.color.setHex(0xffffff);
     } else if (type === 't') {
       ud.atkState = 'idle';
       ud.atkT = 0;
       ud.atkTimer = 3 + Math.random() * 2;
       ud.impacted = false;
-      ud.flare = 0;
       ud.shake = 0;
-      ud.coal = 1;
-      ud.coalT = 0;
-      ud.headYaw = 0;
-      ud.eyeMat.color.copy(ud.eyeBase);
-      ud.haloMat.opacity = 0.85;
-      for (const crackMat of ud.crackMats) {
-        crackMat.opacity = 0.6;
-      }
-      ud.hips.position.y = 1.5;
-      ud.torso.rotation.x = 0.12;
-      ud.torso.scale.setScalar(1);
-      ud.head.rotation.set(0, 0, 0);
-      ud.armR.g.rotation.set(0, 0, 0.06);
-      ud.armL.g.rotation.set(0, 0, -0.06);
-      ud.legR.rotation.x = 0;
-      ud.legL.rotation.x = 0;
-    } else if (type === 'l') {
-      ud.flare = 0;
-      ud.shake = 0;
-      ud.headYaw = 0;
-      ud.eyeMat.color.copy(ud.eyeBase);
-      ud.haloMat.opacity = 0.85;
-      ud.hips.position.y = 0.98;
-      ud.hips.rotation.x = 0;
-      ud.head.rotation.set(0, 0, 0);
-      ud.jaw.rotation.x = 0.12;
-      ud.legFL.g.rotation.x = 0;
-      ud.legFL.fore.rotation.x = 0;
-      ud.legFR.g.rotation.x = 0;
-      ud.legFR.fore.rotation.x = 0;
-      ud.legBL.g.rotation.x = 0;
-      ud.legBL.shin.rotation.x = 0;
-      ud.legBL.foot.rotation.x = 0;
-      ud.legBR.g.rotation.x = 0;
-      ud.legBR.shin.rotation.x = 0;
-      ud.legBR.foot.rotation.x = 0;
-      for (const seg of ud.tailSegs) {
-        seg.rotation.x = 0;
-      }
     } else if (type === 'b') {
       if (ud.bkind === 'golem') {
         ud.charMat.emissiveIntensity = 1.15;
